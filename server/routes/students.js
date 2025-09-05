@@ -2,6 +2,7 @@ const express = require('express');
 const Attendance = require('../models/Attendance');
 const Timetable = require('../models/Timetable');
 const Homework = require('../models/Homework');
+const User = require('../models/User'); // Add this import
 const auth = require('../middleware/auth');
 const dotenv = require('dotenv');
 dotenv.config();

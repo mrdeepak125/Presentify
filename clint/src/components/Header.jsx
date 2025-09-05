@@ -1,4 +1,5 @@
 import React from 'react';
+import toast from 'react-hot-toast';
 
 const Header = ({ userType }) => {
   const user = JSON.parse(localStorage.getItem('user'));
@@ -6,7 +7,10 @@ const Header = ({ userType }) => {
   const handleLogout = () => {
     localStorage.removeItem('user');
     localStorage.removeItem('token');
-    window.location.href = '/login';
+    toast.success('Logged out successfully!');
+    setTimeout(() => {
+      window.location.href = '/login';
+    }, 1000);
   };
 
   return (

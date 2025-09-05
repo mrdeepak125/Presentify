@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import axios from 'axios';
+import toast from 'react-hot-toast';
 
 const ChangePassword = ({ userType }) => {
   const [formData, setFormData] = useState({
@@ -7,10 +8,7 @@ const ChangePassword = ({ userType }) => {
     newPassword: '',
     confirmPassword: ''
   });
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-
   console.log(userType);
   
 
@@ -24,18 +22,16 @@ const ChangePassword = ({ userType }) => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
-    setMessage('');
-    setError('');
 
     // Validate passwords
     if (formData.newPassword !== formData.confirmPassword) {
-      setError('New passwords do not match');
+      toast.error('New passwords do not match');
       setLoading(false);
       return;
     }
 
     if (formData.newPassword.length < 6) {
-      setError('Password must be at least 6 characters long');
+      toast.error('Password must be at least 6 characters long');
       setLoading(false);
       return;
     }
@@ -50,14 +46,14 @@ const ChangePassword = ({ userType }) => {
         }
       );
 
-      setMessage('Password changed successfully!');
+      toast.success('Password changed successfully!');
       setFormData({
         currentPassword: '',
         newPassword: '',
         confirmPassword: ''
       });
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to change password');
+      toast.error(err.response?.data?.message || 'Failed to change password');
     } finally {
       setLoading(false);
     }
@@ -66,18 +62,6 @@ const ChangePassword = ({ userType }) => {
   return (
     <div className="bg-white p-6 rounded-lg shadow-md">
       <h2 className="text-xl font-bold mb-4">Change Password</h2>
-      
-      {message && (
-        <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-4">
-          {message}
-        </div>
-      )}
-      
-      {error && (
-        <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
-          {error}
-        </div>
-      )}
       
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>

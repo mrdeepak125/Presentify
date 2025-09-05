@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import axios from 'axios';
+import toast from 'react-hot-toast';
 
 const EnhancedAddStudentForm = ({ onSuccess, onError }) => {
   const [formData, setFormData] = useState({
@@ -30,13 +31,13 @@ const EnhancedAddStudentForm = ({ onSuccess, onError }) => {
     if (file) {
       // Check file size (10MB limit)
       if (file.size > 10 * 1024 * 1024) {
-        onError('File size must be less than 10MB');
+        toast.error('File size must be less than 10MB');
         return;
       }
       
       // Check file type
       if (!file.type.startsWith('image/')) {
-        onError('Only image files are allowed');
+        toast.error('Only image files are allowed');
         return;
       }
       
@@ -74,7 +75,8 @@ const EnhancedAddStudentForm = ({ onSuccess, onError }) => {
       return response.data.photoUrl;
     } catch (error) {
       console.error('Error uploading photo:', error);
-      onError('Failed to upload photo');
+      toast.error('Failed to upload photo');
+        onError(error);
       return null;
     } finally {
       setUploading(false);
@@ -86,7 +88,7 @@ const EnhancedAddStudentForm = ({ onSuccess, onError }) => {
     
     // Validate form
     if (!formData.name || !formData.email || !formData.className) {
-      onError('Name, email, and class are required');
+      toast.error('Name, email, and class are required');
       return;
     }
 
@@ -114,6 +116,7 @@ const EnhancedAddStudentForm = ({ onSuccess, onError }) => {
 
       setGeneratedPassword(response.data.password);
       setGeneratedId(response.data.uniqueId);
+      toast.success('Student added successfully!');
       onSuccess();
       
       // Reset form
@@ -130,7 +133,7 @@ const EnhancedAddStudentForm = ({ onSuccess, onError }) => {
       setPhotoPreview('');
       
     } catch (err) {
-      onError(err.response?.data?.message || 'Failed to add student');
+      toast.error(err.response?.data?.message || 'Failed to add student');
     }
   };
 

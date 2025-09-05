@@ -10,12 +10,32 @@ import { Toaster } from 'react-hot-toast';
 function App() {
   return (
     <>
-    <Toaster
-        position="bottom-right"
-        reverseOrder={true}
-      />
     <Router>
       <div className="min-h-screen bg-gray-100">
+                <Toaster
+          position="top-right"
+          toastOptions={{
+            duration: 4000,
+            style: {
+              background: '#363636',
+              color: '#fff',
+            },
+            success: {
+              duration: 3000,
+              theme: {
+                primary: '#4ade80',
+                secondary: '#000',
+              },
+            },
+            error: {
+              duration: 5000,
+              theme: {
+                primary: '#ef4444',
+                secondary: '#000',
+              },
+            },
+          }}
+        />
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/admin/*" element={
