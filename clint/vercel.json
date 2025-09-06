@@ -1,53 +1,32 @@
 {
-  "rewrites": [
+  "routes": [
     {
-      "source": "/login*",
-      "destination": "/"
+      "src": "/static/(.*)",
+      "dest": "/static/$1"
     },
     {
-      "source": "/admin*",
-      "destination": "/"
+      "src": "/favicon.ico",
+      "dest": "/favicon.ico"
     },
     {
-      "source": "/teacher*",
-      "destination": "/"
+      "src": "/manifest.json",
+      "dest": "/manifest.json"
     },
     {
-      "source": "/student",
-      "destination": "/"
+      "src": "/asset-manifest.json",
+      "dest": "/asset-manifest.json"
     },
     {
-      "source": "/(.*)",
-      "destination": "/"
-    }
-  ],
-  "headers": [
-    {
-      "source": "/static/js/(.*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=31536000, immutable"
-        }
-      ]
+      "src": "/logo192.png",
+      "dest": "/logo192.png"
     },
     {
-      "source": "/static/css/(.*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=31536000, immutable"
-        }
-      ]
+      "src": "/logo512.png",
+      "dest": "/logo512.png"
     },
     {
-      "source": "/manifest.json",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=0, must-revalidate"
-        }
-      ]
+      "src": "/(.*)",
+      "dest": "/index.html"
     }
   ]
 }

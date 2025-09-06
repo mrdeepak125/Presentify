@@ -3,7 +3,7 @@ import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import EnhancedUserManagement from '../components/admin/EnhancedUserManagement';
 import AttendanceManagement from '../components/admin/AttendanceManagement';
-import AnnouncementSection from '../components/admin/AnnouncementSection';
+import Announcements from '../components/Announcements';
 import TimetableManagement from '../components/admin/TimetableManagement';
 import ChangePassword from '../components/ChangePassword';
 import AdminStats from '../components/admin/AdminStats';
@@ -20,7 +20,7 @@ const AdminDashboard = () => {
       case 'attendance':
         return <AttendanceManagement />;
       case 'announcements':
-        return <AnnouncementSection />;
+        return <Announcements userType="admin" />; // Pass userType prop
       case 'timetable':
         return <TimetableManagement />;
       case 'password':

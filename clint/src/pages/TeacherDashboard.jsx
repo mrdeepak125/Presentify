@@ -19,7 +19,7 @@ const TeacherDashboard = () => {
       case 'homework':
         return <HomeworkSection />;
       case 'announcements':
-        return <Announcements />;
+        return <Announcements userType="teacher" />; // Pass userType prop
       case 'password':
         return <ChangePassword userType="teacher" />;
       default:
