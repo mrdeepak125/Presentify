@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "version": 2,
   "framework": null,
-  "installCommand": "npm install --prefix clint && npm install --prefix server",
+  "installCommand": "npm install --include=dev --prefix clint && npm install --omit=dev --prefix server",
   "buildCommand": "npm run build --prefix clint",
   "outputDirectory": "clint/dist",
   "functions": {
