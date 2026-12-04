@@ -158,7 +158,10 @@ const PublicPayPage = () => {
             <div>
               <div className="text-[11px] text-slate-500">Exact Amount Due</div>
               <div className="font-mono-num text-2xl font-bold text-[#17b88b]">
-                ₹{Number(info.amount).toLocaleString('en-IN')}
+                ₹{Number(info.amount).toLocaleString('en-IN', {
+                  minimumFractionDigits: Number(info.amount) % 1 !== 0 ? 2 : 0,
+                  maximumFractionDigits: 2,
+                })}
               </div>
             </div>
             <div className="text-right">

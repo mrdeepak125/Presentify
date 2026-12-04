@@ -180,58 +180,88 @@ async function approveAndApplyPaymentRequest(
   remarks = '',
   extra = {}
 ) {
-  if (paymentReq.status === 'approved') {
-    return { alreadyProcessed: true, paymentReq };
-  }
-
+  const PaymentRequest = require('../models/PaymentRequest');
   const receiptNo = generateReceiptNo();
   const txRef = extra.utr || paymentReq.utr || paymentReq.orderRef || `UPI-${Date.now().toString().slice(-6)}`;
-  const ledgerCredit = Number(paymentReq.requestedAmount > 0 ? paymentReq.requestedAmount : paymentReq.amount);
+
+  // Atomic lock: physically prevents two concurrent serverless/poll processes from crediting the same PaymentRequest twice
+  const claimedReq = await PaymentRequest.findOneAndUpdate(
+    {
+      _id: paymentReq._id,
+      status: { $in: ['awaiting_payment', 'pending_verification'] },
+    },
+    {
+      $set: {
+        status: 'approved',
+        receiptNo,
+        utr: txRef,
+        payerUpi: extra.senderVpa || paymentReq.payerUpi || '',
+        verificationSource: extra.verificationSource || paymentReq.verificationSource || 'MANUAL_ADMIN',
+        matchedObservation: extra.matchedObservation || paymentReq.matchedObservation || null,
+        reviewedBy: reviewerId || null,
+        reviewRemarks: remarks || 'Auto-verified via Official UPI Gateway',
+        reviewedAt: new Date(),
+      },
+    },
+    { new: true }
+  );
+
+  if (!claimedReq) {
+    const current = await PaymentRequest.findById(paymentReq._id);
+    return { alreadyProcessed: true, paymentReq: current || paymentReq };
+  }
+
+  const ledgerCredit = Number(claimedReq.requestedAmount > 0 ? claimedReq.requestedAmount : claimedReq.amount);
   const tx = {
     receiptNo,
     amount: ledgerCredit,
     method: 'UPI',
     transactionRef: txRef,
     paidAt: new Date(),
-    recordedBy: reviewerId || paymentReq.student,
-    note: paymentReq.paymentType === 'advance'
-      ? `Advance Fee via UPI (Presentify Official UPI)${paymentReq.note ? ' - ' + paymentReq.note : ''}`
-      : `UPI Verified (Presentify Official UPI)${paymentReq.note ? ' - ' + paymentReq.note : ''}`,
+    recordedBy: reviewerId || claimedReq.student,
+    note: claimedReq.paymentType === 'advance'
+      ? `Advance Fee via UPI (Presentify Official UPI)${claimedReq.note ? ' - ' + claimedReq.note : ''}`
+      : `UPI Verified (Presentify Official UPI)${claimedReq.note ? ' - ' + claimedReq.note : ''}`,
   };
 
   let feeRecord = null;
-  if (paymentReq.feeRecord) {
-    feeRecord = await FeeRecord.findById(paymentReq.feeRecord);
+  if (claimedReq.feeRecord) {
+    feeRecord = await FeeRecord.findById(claimedReq.feeRecord);
   }
 
   if (feeRecord) {
-    const applyAmt = Math.min(ledgerCredit, Number(feeRecord.pendingAmount || ledgerCredit));
-    tx.amount = applyAmt;
-    feeRecord.payments.push(tx);
-    feeRecord.paidAmount += applyAmt;
-    feeRecord.pendingAmount = Math.max(0, feeRecord.totalAmount - feeRecord.paidAmount);
-    feeRecord.status = feeRecord.pendingAmount === 0 ? 'paid' : 'partial';
-    await feeRecord.save();
+    const alreadyInLedger = feeRecord.payments.some(
+      (p) => p.transactionRef && p.transactionRef === txRef && txRef.length > 0
+    );
+    if (!alreadyInLedger) {
+      const applyAmt = Math.min(ledgerCredit, Number(feeRecord.pendingAmount || ledgerCredit));
+      tx.amount = applyAmt;
+      feeRecord.payments.push(tx);
+      feeRecord.paidAmount += applyAmt;
+      feeRecord.pendingAmount = Math.max(0, feeRecord.totalAmount - feeRecord.paidAmount);
+      feeRecord.status = feeRecord.pendingAmount === 0 ? 'paid' : 'partial';
+      await feeRecord.save();
+    }
   } else {
-    const student = await User.findById(paymentReq.student).lean();
-    const advTag = student?.profile?.uniqueId || String(paymentReq.student).slice(-6);
+    const student = await User.findById(claimedReq.student).lean();
+    const advTag = student?.profile?.uniqueId || String(claimedReq.student).slice(-6);
     const advStruct = await FeeStructure.create({
-      title: paymentReq.title || `Advance Fee Deposit (Sem ${paymentReq.semester || student?.semester || 1})`,
-      semester: paymentReq.semester || student?.semester || 1,
+      title: claimedReq.title || `Advance Fee Deposit (Sem ${claimedReq.semester || student?.semester || 1})`,
+      semester: claimedReq.semester || student?.semester || 1,
       class: `Advance-${advTag}`,
       academicYear: '2026-27',
       tuitionFee: ledgerCredit,
       totalAmount: ledgerCredit,
       dueDate: new Date(),
       description: 'Auto-verified advance UPI deposit via Presentify Official UPI',
-      createdBy: reviewerId || paymentReq.student,
+      createdBy: reviewerId || claimedReq.student,
     });
 
     feeRecord = await FeeRecord.create({
-      student: paymentReq.student,
+      student: claimedReq.student,
       feeStructure: advStruct._id,
-      class: paymentReq.class || student?.class || '',
-      semester: paymentReq.semester || student?.semester || 1,
+      class: claimedReq.class || student?.class || '',
+      semester: claimedReq.semester || student?.semester || 1,
       baseAmount: ledgerCredit,
       totalAmount: ledgerCredit,
       paidAmount: ledgerCredit,
@@ -240,37 +270,26 @@ async function approveAndApplyPaymentRequest(
       status: 'paid',
       payments: [tx],
     });
-    paymentReq.feeStructure = advStruct._id;
-    paymentReq.feeRecord = feeRecord._id;
+    claimedReq.feeStructure = advStruct._id;
+    claimedReq.feeRecord = feeRecord._id;
+    await claimedReq.save();
   }
 
-  if (extra.utr && !paymentReq.utr) paymentReq.utr = extra.utr;
-  if (extra.senderVpa && !paymentReq.payerUpi) paymentReq.payerUpi = extra.senderVpa;
-  if (extra.verificationSource) paymentReq.verificationSource = extra.verificationSource;
-  if (extra.matchedObservation) paymentReq.matchedObservation = extra.matchedObservation;
-
-  paymentReq.status = 'approved';
-  paymentReq.receiptNo = receiptNo;
-  paymentReq.reviewedBy = reviewerId;
-  paymentReq.reviewRemarks = remarks || 'Auto-verified via YouPI Gmail Reader';
-  paymentReq.reviewedAt = new Date();
-  await paymentReq.save();
-
-  const studentDoc = await User.findById(paymentReq.student)
+  const studentDoc = await User.findById(claimedReq.student)
     .select('name email class semester profile')
     .lean();
   setImmediate(() => {
-    dispatchStudentReceiptEmail({ student: studentDoc, paymentReq, approved: true });
+    dispatchStudentReceiptEmail({ student: studentDoc, paymentReq: claimedReq, approved: true });
     if (extra.verificationSource === 'GMAIL_IMAP' || extra.verificationSource === 'OBSERVER_WEBHOOK') {
       dispatchAdminAutoApprovedEmail({
         student: studentDoc,
-        paymentReq,
+        paymentReq: claimedReq,
         approvedBySource: extra.verificationSource,
       });
     }
   });
 
-  return { alreadyProcessed: false, paymentReq, feeRecord, receipt: tx };
+  return { alreadyProcessed: false, paymentReq: claimedReq, feeRecord, receipt: tx };
 }
 
 module.exports = {

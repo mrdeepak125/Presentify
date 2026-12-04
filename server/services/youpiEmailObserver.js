@@ -211,10 +211,24 @@ async function recordAndReconcileObservation(obsInput) {
 
   await expireStaleSessions();
 
-  const savedObs = await PaymentObservation.create({
-    ...obsInput,
-    attributionStatus: 'UNATTRIBUTED',
-  });
+  let savedObs;
+  try {
+    savedObs = await PaymentObservation.create({
+      ...obsInput,
+      attributionStatus: 'UNATTRIBUTED',
+    });
+  } catch (createErr) {
+    // Concurrent Vercel lambda already ingested this exact fingerprint
+    if (createErr && createErr.code === 11000) {
+      const existing = await PaymentObservation.findOne({ fingerprint: obsInput.fingerprint });
+      return {
+        attributed: existing?.attributionStatus === 'ATTRIBUTED',
+        duplicate: true,
+        observation: existing,
+      };
+    }
+    throw createErr;
+  }
 
   // STRICT: Only match live awaiting/pending sessions — NEVER match expired/old sessions or payments sent BEFORE QR was generated!
   const candidates = await PaymentRequest.find({
@@ -286,6 +300,29 @@ async function recordAndReconcileObservation(obsInput) {
     return { attributed: false, duplicate: false, observation: savedObs };
   }
 
+  // Atomically claim this observation FIRST so concurrent serverless polls cannot reuse it for another student
+  let claimedObs = null;
+  try {
+    claimedObs = await PaymentObservation.findOneAndUpdate(
+      { _id: savedObs._id, attributionStatus: 'UNATTRIBUTED' },
+      { $set: { attributionStatus: 'ATTRIBUTED', attributedPaymentRequest: matched._id } },
+      { new: true }
+    );
+  } catch (claimErr) {
+    if (claimErr && claimErr.code === 11000) {
+      await PaymentObservation.updateOne(
+        { _id: savedObs._id },
+        { $set: { attributionStatus: 'DUPLICATE_IGNORED' } }
+      ).catch(() => {});
+      return { attributed: false, duplicate: true, observation: savedObs };
+    }
+    throw claimErr;
+  }
+
+  if (!claimedObs) {
+    return { attributed: false, duplicate: true, observation: savedObs };
+  }
+
   const approval = await approveAndApplyPaymentRequest(
     matched,
     null,
@@ -294,25 +331,29 @@ async function recordAndReconcileObservation(obsInput) {
       utr: obsInput.utr,
       senderVpa: obsInput.senderVpa,
       verificationSource: obsInput.source,
-      matchedObservation: savedObs._id,
+      matchedObservation: claimedObs._id,
     }
   );
 
-  savedObs.attributionStatus = 'ATTRIBUTED';
-  savedObs.attributedPaymentRequest = matched._id;
-  await savedObs.save();
+  if (approval.alreadyProcessed) {
+    await PaymentObservation.updateOne(
+      { _id: claimedObs._id },
+      { $set: { attributionStatus: 'DUPLICATE_IGNORED' } }
+    ).catch(() => {});
+    return { attributed: false, duplicate: true, observation: claimedObs };
+  }
 
   return {
     attributed: true,
     paymentRequest: approval.paymentReq,
     receipt: approval.receipt,
-    observation: savedObs,
+    observation: claimedObs,
   };
 }
 
 /**
- * If a user already paid (email in Gmail UNATTRIBUTED) BEFORE starting a QR session
- * and now enters their UTR manually, immediately match & auto-approve against stored Gmail observations.
+ * If a user already paid (email in Gmail UNATTRIBUTED/AMBIGUOUS) BEFORE starting a QR session
+ * and now enters their UTR manually, atomically claim & auto-approve against stored observations.
  */
 async function tryMatchManualClaimWithObservations(paymentReq) {
   await syncGmailInboxOnce().catch(() => {});
@@ -321,18 +362,31 @@ async function tryMatchManualClaimWithObservations(paymentReq) {
   const amountPaise = Number(paymentReq.amountPaise || Math.round(Number(paymentReq.amount || 0) * 100));
   if (!utr || !amountPaise) return null;
 
-  const obs = await PaymentObservation.findOne({
-    utr: new RegExp(`^${utr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
-    amountPaise,
-    attributionStatus: 'UNATTRIBUTED',
-  });
+  const escaped = utr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let obs = null;
+  try {
+    obs = await PaymentObservation.findOneAndUpdate(
+      {
+        utr: new RegExp(`^${escaped}$`, 'i'),
+        amountPaise,
+        attributionStatus: { $in: ['UNATTRIBUTED', 'AMBIGUOUS'] },
+      },
+      {
+        $set: { attributionStatus: 'ATTRIBUTED', attributedPaymentRequest: paymentReq._id },
+      },
+      { new: true }
+    );
+  } catch (err) {
+    if (err && err.code === 11000) return null;
+    throw err;
+  }
 
   if (!obs) return null;
 
   const approval = await approveAndApplyPaymentRequest(
     paymentReq,
     null,
-    `Auto-verified via Gmail Observation (UTR: ${obs.utr})`,
+    `Auto-verified via Bank Alert (UTR: ${obs.utr})`,
     {
       utr: obs.utr,
       senderVpa: obs.senderVpa,
@@ -341,10 +395,7 @@ async function tryMatchManualClaimWithObservations(paymentReq) {
     }
   );
 
-  obs.attributionStatus = 'ATTRIBUTED';
-  obs.attributedPaymentRequest = paymentReq._id;
-  await obs.save();
-
+  if (approval.alreadyProcessed) return null;
   return approval;
 }
 

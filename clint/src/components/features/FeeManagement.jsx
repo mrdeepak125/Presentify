@@ -305,6 +305,20 @@ const FeeManagement = ({ userType }) => {
     }
   };
 
+  const handleCancelSession = async () => {
+    if (activeClaim?._id && activeClaim.status === 'awaiting_payment') {
+      try {
+        await api.post(`/fees/upi-requests/${activeClaim._id}/cancel`);
+        toast('Payment session cancelled');
+        loadData();
+      } catch {
+        // Ignore cancel failure
+      }
+    }
+    setUpiModal(null);
+    setActiveClaim(null);
+  };
+
   const handleCheckEmailNow = async () => {
     if (!activeClaim?._id) return;
     setCheckingInbox(true);
@@ -728,7 +742,7 @@ const FeeManagement = ({ userType }) => {
       {!isAdmin && upiRequests.length > 0 && (
         <ThemeCard className="!p-5">
           <h3 className="font-display text-base font-bold mb-3 flex items-center gap-2">
-            <MailCheck className="h-4 w-4 text-[#17b88b]" />
+            <ShieldCheck className="h-4 w-4 text-[#17b88b]" />
             My UPI Payment Verifications
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1186,7 +1200,10 @@ const FeeManagement = ({ userType }) => {
                       {activeClaim.orderRef ? `Session ${activeClaim.orderRef}` : 'Amount'}
                     </div>
                     <div className="font-mono-num text-2xl font-bold text-[#17b88b]">
-                      ₹{Number(activeClaim.amount).toLocaleString('en-IN')}
+                      ₹{Number(activeClaim.amount).toLocaleString('en-IN', {
+                        minimumFractionDigits: Number(activeClaim.amount) % 1 !== 0 ? 2 : 0,
+                        maximumFractionDigits: 2,
+                      })}
                     </div>
                   </div>
                   <div className="text-right">
@@ -1208,12 +1225,12 @@ const FeeManagement = ({ userType }) => {
                   </div>
                 </div>
 
-                {/* Concurrent Collision Prevention Notice */}
+                {/* Unique Paise Isolation Notice (prevents concurrent student cross-crediting) */}
                 {activeClaim.requestedAmount > 0 && activeClaim.amount !== activeClaim.requestedAmount && (
                   <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-700 dark:text-amber-300">
-                    Concurrent checkout protection active: please pay exact{' '}
+                    Unique student verification code active: scan QR or pay exact{' '}
                     <strong className="font-mono-num">₹{Number(activeClaim.amount).toFixed(2)}</strong> so
-                    your ₹{activeClaim.requestedAmount} fee auto-verifies exclusively for you!
+                    only your ₹{Number(activeClaim.requestedAmount).toLocaleString('en-IN')} fee credits automatically (isolated from other students).
                   </div>
                 )}
 
@@ -1392,19 +1409,31 @@ const FeeManagement = ({ userType }) => {
                         </div>
                       </div>
                       <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                        Scan the QR above or tap PhonePe / GPay / Paytm to pay ₹{Number(activeClaim.amount).toLocaleString('en-IN')}. As soon as your payment settles, Presentify approves automatically in ~3 seconds!
+                        Scan the QR above or tap PhonePe / GPay / Paytm to pay exact ₹{Number(activeClaim.amount).toLocaleString('en-IN', {
+                          minimumFractionDigits: Number(activeClaim.amount) % 1 !== 0 ? 2 : 0,
+                          maximumFractionDigits: 2,
+                        })}. As soon as your payment settles, Presentify approves automatically in ~3 seconds!
                       </p>
-                      <button
-                        type="button"
-                        disabled={checkingInbox}
-                        onClick={handleCheckEmailNow}
-                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#17b88b] py-2 text-xs font-semibold text-white hover:bg-[#149e77] disabled:opacity-50 cursor-pointer"
-                      >
-                        <RefreshCw className={`h-3.5 w-3.5 ${checkingInbox ? 'animate-spin' : ''}`} />
-                        {checkingInbox
-                          ? 'Checking Verification...'
-                          : 'I Have Paid • Check Verification Now'}
-                      </button>
+                      <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
+                        <button
+                          type="button"
+                          disabled={checkingInbox}
+                          onClick={handleCheckEmailNow}
+                          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#17b88b] py-2 px-3 text-xs font-semibold text-white hover:bg-[#149e77] disabled:opacity-50 cursor-pointer"
+                        >
+                          <RefreshCw className={`h-3.5 w-3.5 ${checkingInbox ? 'animate-spin' : ''}`} />
+                          {checkingInbox
+                            ? 'Checking Verification...'
+                            : 'I Have Paid • Check Verification Now'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCancelSession}
+                          className="inline-flex items-center justify-center rounded-xl border border-rose-500/30 bg-white px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:bg-[#181818] cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     </div>
                   </>
                 )}

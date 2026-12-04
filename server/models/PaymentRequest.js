@@ -91,7 +91,7 @@ const paymentRequestSchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['awaiting_payment', 'pending_verification', 'approved', 'rejected', 'expired'],
+    enum: ['awaiting_payment', 'pending_verification', 'approved', 'rejected', 'expired', 'cancelled'],
     default: 'pending_verification'
   },
   expiresAt: {
@@ -141,5 +141,13 @@ paymentRequestSchema.index({ status: 1, createdAt: -1 });
 paymentRequestSchema.index({ approvalToken: 1 });
 paymentRequestSchema.index({ orderRef: 1 });
 paymentRequestSchema.index({ amountPaise: 1, status: 1 });
+paymentRequestSchema.index(
+  { amountPaise: 1 },
+  {
+    name: 'uniq_active_amount_paise',
+    unique: true,
+    partialFilterExpression: { status: 'awaiting_payment', amountPaise: { $gt: 0 } },
+  }
+);
 
 module.exports = mongoose.model('PaymentRequest', paymentRequestSchema);

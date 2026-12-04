@@ -78,6 +78,17 @@ const paymentObservationSchema = new mongoose.Schema({
 });
 
 paymentObservationSchema.index({ utr: 1 });
+paymentObservationSchema.index(
+  { utr: 1 },
+  {
+    name: 'uniq_attributed_utr',
+    unique: true,
+    partialFilterExpression: {
+      attributionStatus: 'ATTRIBUTED',
+      utr: { $gt: '' },
+    },
+  }
+);
 paymentObservationSchema.index({ amountPaise: 1, attributionStatus: 1 });
 paymentObservationSchema.index({ observedAt: -1 });
 

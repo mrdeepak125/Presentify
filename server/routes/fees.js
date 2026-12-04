@@ -66,29 +66,46 @@ const sanitizePaymentRequest = (pr, { includeIntent = false } = {}) => {
   };
 };
 
-// Prevent concurrent students paying identical amounts from colliding in Gmail inbox matching
+// Prevent concurrent students paying identical amounts from colliding in Gmail inbox matching.
+// Always assigns a distinct non-zero paise verification tag (+₹0.01 to +₹1.99, never .00)
+// backed by a MongoDB partial unique index so two live sessions NEVER share the same amountPaise.
 const allocateUniquePayableAmount = async (requestedAmount) => {
   const basePaise = Math.round(Number(requestedAmount) * 100);
   const now = new Date();
+  await PaymentRequest.updateMany(
+    { status: 'awaiting_payment', expiresAt: { $ne: null, $lt: now } },
+    { $set: { status: 'expired' } }
+  );
+
   const activeWithSameRange = await PaymentRequest.find({
     status: 'awaiting_payment',
-    expiresAt: { $gt: now },
-    amountPaise: { $gte: basePaise, $lte: basePaise + 99 },
+    amountPaise: { $gte: basePaise + 1, $lte: basePaise + 199 },
   })
     .select('amountPaise')
     .lean();
 
   const usedSet = new Set(activeWithSameRange.map((r) => r.amountPaise));
-  if (!usedSet.has(basePaise)) {
-    return { payableAmount: Number((basePaise / 100).toFixed(2)), amountPaise: basePaise, adjusted: false };
+  const offsets = Array.from({ length: 99 }, (_, i) => i + 1);
+  for (let i = offsets.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [offsets[i], offsets[j]] = [offsets[j], offsets[i]];
   }
-  for (let offset = 1; offset <= 99; offset += 1) {
-    if (!usedSet.has(basePaise + offset)) {
-      const uniquePaise = basePaise + offset;
-      return { payableAmount: Number((uniquePaise / 100).toFixed(2)), amountPaise: uniquePaise, adjusted: true };
+  for (let i = 100; i <= 199; i += 1) {
+    offsets.push(i);
+  }
+
+  for (const offset of offsets) {
+    const candidate = basePaise + offset;
+    if (!usedSet.has(candidate)) {
+      return {
+        payableAmount: Number((candidate / 100).toFixed(2)),
+        amountPaise: candidate,
+        adjusted: true,
+      };
     }
   }
-  return { payableAmount: Number((basePaise / 100).toFixed(2)), amountPaise: basePaise, adjusted: false };
+  const fallback = basePaise + Math.floor(Math.random() * 99) + 1;
+  return { payableAmount: Number((fallback / 100).toFixed(2)), amountPaise: fallback, adjusted: true };
 };
 
 const formatFeeRecordsWithSummary = (records) => {
@@ -341,7 +358,9 @@ router.get('/my', auth, auth.requireRole('student'), async (req, res) => {
     res.json({
       ...formatFeeRecordsWithSummary(records),
       upiId: PUBLIC_GATEWAY_LABEL,
-      upiRequests: upiRequests.map((r) => sanitizePaymentRequest(r)),
+      upiRequests: upiRequests.map((r) =>
+        sanitizePaymentRequest(r, { includeIntent: r.status === 'awaiting_payment' })
+      ),
       observerStatus: getObserverStatus()
     });
   } catch (error) {
@@ -456,13 +475,12 @@ router.post('/upi-session', auth, auth.requireRole('student'), async (req, res) 
       }
     }
 
-    // Expire any older awaiting_payment sessions for this student before allocating unique payable paise
+    // Cancel older awaiting_payment sessions for this student before allocating a fresh unique paise tag
     await PaymentRequest.updateMany(
       { student: req.userId, status: 'awaiting_payment' },
       { $set: { status: 'expired' } }
     );
 
-    const { payableAmount, amountPaise, adjusted } = await allocateUniquePayableAmount(requestedAmt);
     const orderRef = generateOrderRef();
     const approvalToken = crypto.randomBytes(24).toString('hex');
     const resolvedTitle = title.trim() ||
@@ -475,26 +493,42 @@ router.post('/upi-session', auth, auth.requireRole('student'), async (req, res) 
     const cleanExpectedVpa = String(expectedPayerUpi || '').trim().toLowerCase();
     const cleanPayerEmail = String(payerEmail || '').trim().toLowerCase();
 
-    const paymentReq = await PaymentRequest.create({
-      student: req.userId,
-      feeRecord: feeRecord?._id || null,
-      feeStructure: feeRecord?.feeStructure?._id || null,
-      class: req.user.class || feeRecord?.class || '',
-      semester: Number(semester || feeRecord?.semester || req.user.semester || 1),
-      paymentType: feeRecord ? 'regular' : 'advance',
-      title: resolvedTitle,
-      orderRef,
-      requestedAmount: requestedAmt,
-      amount: payableAmount,
-      amountPaise,
-      upiId: MERCHANT_UPI_ID,
-      utr: '',
-      expectedPayerUpi: cleanExpectedVpa,
-      payerEmail: cleanPayerEmail,
-      status: 'awaiting_payment',
-      expiresAt,
-      approvalToken
-    });
+    let paymentReq = null;
+    let payableAmount = requestedAmt;
+    let adjusted = true;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const alloc = await allocateUniquePayableAmount(requestedAmt);
+      payableAmount = alloc.payableAmount;
+      adjusted = alloc.adjusted;
+      try {
+        paymentReq = await PaymentRequest.create({
+          student: req.userId,
+          feeRecord: feeRecord?._id || null,
+          feeStructure: feeRecord?.feeStructure?._id || null,
+          class: req.user.class || feeRecord?.class || '',
+          semester: Number(semester || feeRecord?.semester || req.user.semester || 1),
+          paymentType: feeRecord ? 'regular' : 'advance',
+          title: resolvedTitle,
+          orderRef,
+          requestedAmount: requestedAmt,
+          amount: alloc.payableAmount,
+          amountPaise: alloc.amountPaise,
+          upiId: MERCHANT_UPI_ID,
+          utr: '',
+          expectedPayerUpi: cleanExpectedVpa,
+          payerEmail: cleanPayerEmail,
+          status: 'awaiting_payment',
+          expiresAt,
+          approvalToken
+        });
+        break;
+      } catch (dupErr) {
+        if (dupErr && dupErr.code === 11000 && attempt < 7) {
+          continue;
+        }
+        throw dupErr;
+      }
+    }
 
     const baseClient = resolveBaseClientUrl(req, clientOrigin);
     const shareUrl = `${baseClient}/pay/${orderRef}`;
@@ -625,24 +659,26 @@ router.post('/pay-link/:orderRef/check', async (req, res) => {
       .populate('student', 'name class semester profile.uniqueId')
       .lean();
     if (!pr) return res.status(404).json({ message: 'Payment link not found' });
-    res.json({
-      orderRef: pr.orderRef,
-      title: pr.title,
-      amount: pr.amount,
-      requestedAmount: pr.requestedAmount || pr.amount,
-      upiId: PUBLIC_GATEWAY_LABEL,
-      upiIntentUrl: buildUpiIntentUrl(pr.amount, pr.title, pr.orderRef),
-      status: pr.status,
-      expiresAt: pr.expiresAt,
-      receiptNo: pr.receiptNo || '',
-      utr: pr.utr || '',
-      studentName: pr.student?.name || 'Student',
-      studentId: pr.student?.profile?.uniqueId || '',
-      class: pr.class || pr.student?.class || '',
-      semester: pr.semester,
-    });
+    res.json({ paymentRequest: sanitizePaymentRequest(pr, { includeIntent: true }) });
   } catch {
     res.status(500).json({ message: 'Failed to check payment status' });
+  }
+});
+
+// Student: Cancel an active awaiting_payment session explicitly so its unique amount releases immediately
+router.post('/upi-requests/:id/cancel', auth, auth.requireRole('student'), async (req, res) => {
+  try {
+    const updated = await PaymentRequest.findOneAndUpdate(
+      { _id: req.params.id, student: req.userId, status: 'awaiting_payment' },
+      { $set: { status: 'cancelled' } },
+      { new: true }
+    );
+    if (!updated) {
+      return res.json({ cancelled: false, message: 'Session already finished or closed' });
+    }
+    res.json({ cancelled: true, paymentRequest: sanitizePaymentRequest(updated) });
+  } catch (error) {
+    res.status(500).json({ message: 'Server error' });
   }
 });
 
