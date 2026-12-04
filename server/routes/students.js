@@ -4,6 +4,7 @@ const Timetable = require('../models/Timetable');
 const Homework = require('../models/Homework');
 const User = require('../models/User');
 const auth = require('../middleware/auth');
+const { buildClassRegex } = require('../utils/feeSync');
 const dotenv = require('dotenv');
 dotenv.config();
 
@@ -24,7 +25,7 @@ router.get('/attendance', auth, async (req, res) => {
       query.date = { $gte: startDate, $lte: endDate };
     }
 
-    const attendanceRecords = await Attendance.find(query).sort({ date: -1 });
+    const attendanceRecords = await Attendance.find(query).sort({ date: -1 }).lean();
 
     const present = attendanceRecords.filter((r) => r.status === 'present').length;
     const absent = attendanceRecords.filter((r) => r.status === 'absent').length;
@@ -58,34 +59,37 @@ router.get('/attendance', auth, async (req, res) => {
   }
 });
 
-// Get student's timetable
+// Get student's timetable (returns null instead of 404 when no timetable exists for class)
 router.get('/timetable', auth, async (req, res) => {
   try {
-    const student = await User.findById(req.userId);
+    const student = await User.findById(req.userId).lean();
     if (!student) {
       return res.status(404).json({ message: 'Student not found' });
     }
 
+    if (!student.class) {
+      return res.json(null);
+    }
+
+    const classRegex = buildClassRegex(student.class);
     const now = new Date();
     let timetable = await Timetable.findOne({
-      class: student.class,
+      class: classRegex,
       effectiveFrom: { $lte: now },
       effectiveTo: { $gte: now }
     })
       .populate('days.periods.teacher', 'name')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
 
     if (!timetable) {
-      timetable = await Timetable.findOne({ class: student.class })
+      timetable = await Timetable.findOne({ class: classRegex })
         .populate('days.periods.teacher', 'name')
-        .sort({ createdAt: -1 });
+        .sort({ createdAt: -1 })
+        .lean();
     }
 
-    if (!timetable) {
-      return res.status(404).json({ message: 'No timetable found for your class' });
-    }
-
-    res.json(timetable);
+    res.json(timetable || null);
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Server error' });
@@ -95,23 +99,25 @@ router.get('/timetable', auth, async (req, res) => {
 // Get student's homeworks (with submission state)
 router.get('/homework', auth, async (req, res) => {
   try {
-    const student = await User.findById(req.userId);
+    const student = await User.findById(req.userId).lean();
     if (!student) {
       return res.status(404).json({ message: 'Student not found' });
     }
 
     const queryClass = req.query.class || student.class;
-    const homeworks = await Homework.find({ class: queryClass })
+    if (!queryClass) return res.json([]);
+
+    const homeworks = await Homework.find({ class: buildClassRegex(queryClass) })
       .populate('assignedBy', 'name')
-      .sort({ dueDate: 1 });
+      .sort({ dueDate: 1 })
+      .lean();
 
     const enriched = homeworks.map((hw) => {
-      const obj = hw.toObject();
-      const mySub = (obj.submissions || []).find(
+      const mySub = (hw.submissions || []).find(
         (s) => s.student.toString() === req.userId
       );
       return {
-        ...obj,
+        ...hw,
         isSubmitted: Boolean(mySub),
         mySubmission: mySub || null
       };

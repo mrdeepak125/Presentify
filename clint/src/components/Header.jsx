@@ -31,7 +31,7 @@ const Header = ({ userType, activeTitle, onOpenMobileNav }) => {
     .toUpperCase();
 
   return (
-    <header className="no-print sticky top-0 z-30 border-b border-slate-200/80 bg-white/80 px-4 py-3 backdrop-blur-xl sm:px-6 dark:border-white/10 dark:bg-[#181818]/85">
+    <header className="no-print sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 px-4 py-3 sm:px-6 dark:border-white/10 dark:bg-[#181818]/95">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button

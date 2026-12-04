@@ -1,16 +1,22 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const Attendance = require('../models/Attendance');
+const TeacherAttendance = require('../models/TeacherAttendance');
+const TeacherSalary = require('../models/TeacherSalary');
 const Announcement = require('../models/Announcement');
 const Leave = require('../models/Leave');
 const Feedback = require('../models/Feedback');
 const Course = require('../models/Course');
+const CourseRegistration = require('../models/CourseRegistration');
 const Exam = require('../models/Exam');
 const FeeRecord = require('../models/FeeRecord');
 const Timetable = require('../models/Timetable');
 const auth = require('../middleware/auth');
 const { uploadToCloudinary } = require('../utils/cloudinary');
+const { syncFeeRecordsForStudent } = require('../utils/feeSync');
 const seedDemoData = require('../utils/seedDemo');
 const dotenv = require('dotenv');
 dotenv.config();
@@ -35,6 +41,28 @@ const parsePositiveInt = (value, fallback) => {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
 };
 
+const savePhotoWithFallback = async (fileObj) => {
+  if (!fileObj) return '';
+  if (
+    process.env.CLOUDINARY_CLOUD_NAME &&
+    process.env.CLOUDINARY_API_KEY &&
+    process.env.CLOUDINARY_API_SECRET
+  ) {
+    try {
+      const result = await uploadToCloudinary(fileObj.data);
+      if (result?.secure_url) return result.secure_url;
+    } catch (err) {
+      console.warn('Cloudinary upload failed, falling back to local storage:', err.message);
+    }
+  }
+  const uploadsDir = process.env.VERCEL ? '/tmp/uploads' : path.join(__dirname, '..', 'uploads');
+  fs.mkdirSync(uploadsDir, { recursive: true });
+  const ext = path.extname(fileObj.name || '.jpg') || '.jpg';
+  const filename = `profile_${Date.now()}_${Math.floor(Math.random() * 10000)}${ext}`;
+  fs.writeFileSync(path.join(uploadsDir, filename), fileObj.data);
+  return `/uploads/${filename}`;
+};
+
 const handleAdminRouteError = (res, error, fallbackMessage = 'Server error') => {
   console.error('Admin route error:', error);
   if (error?.code === 11000) {
@@ -50,8 +78,13 @@ const handleAdminRouteError = (res, error, fallbackMessage = 'Server error') => 
 };
 
 // Get dashboard statistics
-router.get('/stats', auth, async (req, res) => {
+router.get('/stats', auth, auth.requireRole('admin'), async (req, res) => {
   try {
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    const tomorrow = new Date(today);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+
     const [
       totalStudents,
       totalTeachers,
@@ -60,7 +93,9 @@ router.get('/stats', auth, async (req, res) => {
       openFeedback,
       totalCourses,
       totalExams,
-      feeRecords
+      feeRecords,
+      totalAttendance,
+      teacherAttendanceToday
     ] = await Promise.all([
       User.countDocuments({ role: 'student', isActive: true }),
       User.countDocuments({ role: 'teacher', isActive: true }),
@@ -69,18 +104,16 @@ router.get('/stats', auth, async (req, res) => {
       Feedback.countDocuments({ status: { $ne: 'Resolved' } }),
       Course.countDocuments({ isActive: true }),
       Exam.countDocuments(),
-      FeeRecord.find().select('paidAmount pendingAmount')
+      FeeRecord.find().select('paidAmount pendingAmount').lean(),
+      Attendance.countDocuments({
+        date: { $gte: today, $lt: tomorrow },
+        status: 'present'
+      }),
+      TeacherAttendance.countDocuments({
+        date: { $gte: today, $lt: tomorrow },
+        status: { $in: ['present', 'late'] }
+      })
     ]);
-
-    const today = new Date();
-    today.setUTCHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-
-    const totalAttendance = await Attendance.countDocuments({
-      date: { $gte: today, $lt: tomorrow },
-      status: 'present'
-    });
 
     const feeCollected = feeRecords.reduce((s, f) => s + (f.paidAmount || 0), 0);
     const feePending = feeRecords.reduce((s, f) => s + (f.pendingAmount || 0), 0);
@@ -90,6 +123,7 @@ router.get('/stats', auth, async (req, res) => {
       totalTeachers,
       totalAdmins,
       totalAttendance,
+      teacherAttendanceToday,
       pendingLeaves,
       openFeedback,
       totalCourses,
@@ -124,7 +158,7 @@ router.get('/classes', auth, async (req, res) => {
 });
 
 // Get all users with filtering
-router.get('/users', auth, async (req, res) => {
+router.get('/users', auth, auth.requireRole('admin'), async (req, res) => {
   try {
     const { role, isActive, class: className } = req.query;
     const query = {};
@@ -135,7 +169,8 @@ router.get('/users', auth, async (req, res) => {
 
     const users = await User.find(query)
       .select('-password')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
 
     res.json(users);
   } catch (error) {
@@ -144,11 +179,13 @@ router.get('/users', auth, async (req, res) => {
   }
 });
 
-// Get all teachers
+// Get all active teachers (sorted alphabetically for dropdowns)
 router.get('/teachers', auth, async (req, res) => {
   try {
     const teachers = await User.find({ role: 'teacher', isActive: true })
-      .select('name email department maxWeeklyHours profile.subjects profile.photo');
+      .select('name email department maxWeeklyHours baseSalary profile.subjects profile.photo profile.uniqueId')
+      .sort({ name: 1 })
+      .lean();
 
     res.json(teachers);
   } catch (error) {
@@ -158,11 +195,12 @@ router.get('/teachers', auth, async (req, res) => {
 });
 
 // Add teacher
-router.post('/add-teacher', auth, async (req, res) => {
+router.post('/add-teacher', auth, auth.requireRole('admin'), async (req, res) => {
   try {
     const {
       name,
       email,
+      password,
       gender,
       dob,
       mobileNo,
@@ -170,7 +208,8 @@ router.post('/add-teacher', auth, async (req, res) => {
       experience,
       photo,
       department,
-      maxWeeklyHours
+      maxWeeklyHours,
+      baseSalary
     } = req.body || {};
 
     const cleanName = String(name || '').trim();
@@ -184,9 +223,25 @@ router.post('/add-teacher', auth, async (req, res) => {
       return res.status(400).json({ message: 'User with this email already exists' });
     }
 
-    const randomPassword = Math.random().toString(36).slice(-8);
-    const hashedPassword = await bcrypt.hash(randomPassword, 12);
+    const chosenPassword =
+      password && String(password).trim().length >= 6
+        ? String(password).trim()
+        : Math.random().toString(36).slice(-8);
+    const hashedPassword = await bcrypt.hash(chosenPassword, 10);
     const expNum = Number(experience);
+
+    let photoUrl = typeof photo === 'string' ? photo : '';
+    if (req.files?.photo) {
+      photoUrl = await savePhotoWithFallback(req.files.photo);
+    }
+
+    const parsedSubjects = Array.isArray(subjects)
+      ? subjects.map((s) => String(s).trim()).filter(Boolean)
+      : subjects
+      ? String(subjects).split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+
+    const uniqueId = `FAC${Math.floor(100 + Math.random() * 900)}`;
 
     const newTeacher = new User({
       name: cleanName,
@@ -195,12 +250,14 @@ router.post('/add-teacher', auth, async (req, res) => {
       role: 'teacher',
       department: String(department || '').trim() || 'Computer Science',
       maxWeeklyHours: parsePositiveInt(maxWeeklyHours, 18),
+      baseSalary: parsePositiveInt(baseSalary, 45000),
       profile: {
         gender: normalizeGender(gender),
         dob: parseOptionalDate(dob),
         mobileNo: String(mobileNo || '').trim(),
-        photo: photo || '',
-        subjects: subjects ? String(subjects).split(',').map((s) => s.trim()).filter(Boolean) : [],
+        photo: photoUrl,
+        uniqueId,
+        subjects: parsedSubjects,
         experience: Number.isFinite(expNum) && expNum >= 0 ? Math.floor(expNum) : 0
       }
     });
@@ -209,7 +266,16 @@ router.post('/add-teacher', auth, async (req, res) => {
 
     res.status(201).json({
       message: 'Teacher added successfully',
-      password: randomPassword
+      password: chosenPassword,
+      teacher: {
+        _id: newTeacher._id,
+        name: newTeacher.name,
+        email: newTeacher.email,
+        department: newTeacher.department,
+        maxWeeklyHours: newTeacher.maxWeeklyHours,
+        baseSalary: newTeacher.baseSalary,
+        profile: newTeacher.profile
+      }
     });
   } catch (error) {
     handleAdminRouteError(res, error, 'Failed to create teacher account');
@@ -217,11 +283,12 @@ router.post('/add-teacher', auth, async (req, res) => {
 });
 
 // Add student
-router.post('/add-student', auth, async (req, res) => {
+router.post('/add-student', auth, auth.requireRole('admin'), async (req, res) => {
   try {
     const {
       name,
       email,
+      password,
       gender,
       dob,
       mobileNo,
@@ -235,7 +302,7 @@ router.post('/add-student', auth, async (req, res) => {
 
     const cleanName = String(name || '').trim();
     const cleanEmail = String(email || '').trim().toLowerCase();
-    const cleanClass = String(className || '').trim();
+    const cleanClass = String(className || req.body?.class || '').trim();
 
     if (!cleanName || !cleanEmail || !cleanClass) {
       return res.status(400).json({ message: 'Name, email, and class are required' });
@@ -258,8 +325,16 @@ router.post('/add-student', auth, async (req, res) => {
     };
 
     const uniqueId = await generateUniqueId();
-    const randomPassword = Math.random().toString(36).slice(-8);
-    const hashedPassword = await bcrypt.hash(randomPassword, 12);
+    const chosenPassword =
+      password && String(password).trim().length >= 6
+        ? String(password).trim()
+        : Math.random().toString(36).slice(-8);
+    const hashedPassword = await bcrypt.hash(chosenPassword, 10);
+
+    let photoUrl = typeof photo === 'string' ? photo : '';
+    if (req.files?.photo) {
+      photoUrl = await savePhotoWithFallback(req.files.photo);
+    }
 
     const newStudent = new User({
       name: cleanName,
@@ -274,25 +349,36 @@ router.post('/add-student', auth, async (req, res) => {
         gender: normalizeGender(gender),
         dob: parseOptionalDate(dob),
         mobileNo: String(mobileNo || '').trim(),
-        photo: photo || '',
+        photo: photoUrl,
         aadharNo: String(aadharNo || '').trim(),
         uniqueId
       }
     });
 
     await newStudent.save();
+    await syncFeeRecordsForStudent(newStudent).catch(() => {});
 
     res.status(201).json({
       message: 'Student added successfully',
       uniqueId,
-      password: randomPassword
+      password: chosenPassword,
+      student: {
+        _id: newStudent._id,
+        name: newStudent.name,
+        email: newStudent.email,
+        class: newStudent.class,
+        department: newStudent.department,
+        semester: newStudent.semester,
+        section: newStudent.section,
+        profile: newStudent.profile
+      }
     });
   } catch (error) {
     handleAdminRouteError(res, error, 'Failed to create student account');
   }
 });
 
-// Upload photo to Cloudinary
+// Upload photo (Cloudinary with automatic local fallback)
 router.post('/upload-photo', auth, async (req, res) => {
   try {
     if (!req.files || !req.files.photo) {
@@ -307,20 +393,19 @@ router.post('/upload-photo', auth, async (req, res) => {
       return res.status(400).json({ message: 'Only image files are allowed' });
     }
 
-    const result = await uploadToCloudinary(photo.data);
+    const photoUrl = await savePhotoWithFallback(photo);
     res.json({
       message: 'Photo uploaded successfully',
-      photoUrl: result.secure_url,
-      publicId: result.public_id
+      photoUrl
     });
   } catch (error) {
     console.error(error);
-    res.status(500).json({ message: 'Server error' });
+    res.status(500).json({ message: 'Failed to upload photo' });
   }
 });
 
 // Update user
-router.put('/user/:id', auth, async (req, res) => {
+router.put('/user/:id', auth, auth.requireRole('admin'), async (req, res) => {
   try {
     const {
       name,
@@ -336,7 +421,8 @@ router.put('/user/:id', auth, async (req, res) => {
       department,
       semester,
       section,
-      maxWeeklyHours
+      maxWeeklyHours,
+      baseSalary
     } = req.body;
     const userId = req.params.id;
 
@@ -345,14 +431,19 @@ router.put('/user/:id', auth, async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
+    const prevClass = user.class;
+
     if (name) user.name = String(name).trim();
     if (email) user.email = String(email).trim().toLowerCase();
-    if (isActive !== undefined) user.isActive = isActive;
+    if (isActive !== undefined) user.isActive = Boolean(isActive);
     if (department) user.department = String(department).trim();
     if (semester) user.semester = parsePositiveInt(semester, user.semester || 1);
     if (section) user.section = String(section).trim().toUpperCase();
     if (maxWeeklyHours !== undefined) {
       user.maxWeeklyHours = parsePositiveInt(maxWeeklyHours, user.maxWeeklyHours || 18);
+    }
+    if (baseSalary !== undefined && baseSalary !== '') {
+      user.baseSalary = parsePositiveInt(baseSalary, user.baseSalary || 45000);
     }
 
     if (user.role === 'teacher') {
@@ -360,7 +451,9 @@ router.put('/user/:id', auth, async (req, res) => {
       if (dob) user.profile.dob = parseOptionalDate(dob);
       if (mobileNo !== undefined) user.profile.mobileNo = String(mobileNo).trim();
       if (subjects !== undefined) {
-        user.profile.subjects = String(subjects).split(',').map((s) => s.trim()).filter(Boolean);
+        user.profile.subjects = Array.isArray(subjects)
+          ? subjects.map((s) => String(s).trim()).filter(Boolean)
+          : String(subjects).split(',').map((s) => s.trim()).filter(Boolean);
       }
       if (experience !== undefined && experience !== '') {
         const exp = Number(experience);
@@ -375,25 +468,67 @@ router.put('/user/:id', auth, async (req, res) => {
     }
 
     await user.save();
+    auth.invalidateCache(userId);
+
+    if (user.role === 'student' && user.class !== prevClass) {
+      await syncFeeRecordsForStudent(user).catch(() => {});
+    }
+
     res.json({ message: 'User updated successfully' });
   } catch (error) {
     handleAdminRouteError(res, error, 'Failed to update user');
   }
 });
 
+// Delete user
+router.delete('/user/:id', auth, auth.requireRole('admin'), async (req, res) => {
+  try {
+    if (req.params.id === req.userId) {
+      return res.status(400).json({ message: 'You cannot delete your own admin account' });
+    }
+    const user = await User.findById(req.params.id);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    if (user.role === 'student') {
+      await Promise.all([
+        FeeRecord.deleteMany({ student: user._id }),
+        CourseRegistration.deleteMany({ student: user._id }),
+        Attendance.deleteMany({ student: user._id }),
+        Leave.deleteMany({ student: user._id })
+      ]);
+    } else if (user.role === 'teacher') {
+      await Promise.all([
+        TeacherAttendance.deleteMany({ teacher: user._id }),
+        TeacherSalary.deleteMany({ teacher: user._id }),
+      ]);
+    }
+
+    await User.findByIdAndDelete(user._id);
+    auth.invalidateCache(user._id);
+    res.json({ message: `${user.name} deleted successfully` });
+  } catch (error) {
+    handleAdminRouteError(res, error, 'Failed to delete user');
+  }
+});
+
 // Reset user password
-router.post('/reset-password/:id', auth, async (req, res) => {
+router.post('/reset-password/:id', auth, auth.requireRole('admin'), async (req, res) => {
   try {
     const user = await User.findById(req.params.id);
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    const randomPassword = Math.random().toString(36).slice(-8);
-    const hashedPassword = await bcrypt.hash(randomPassword, 12);
+    const custom = req.body?.newPassword && String(req.body.newPassword).trim();
+    const randomPassword =
+      custom && custom.length >= 6 ? custom : Math.random().toString(36).slice(-8);
+    const hashedPassword = await bcrypt.hash(randomPassword, 10);
 
     user.password = hashedPassword;
     await user.save();
+    auth.invalidateCache(user._id);
 
     res.json({
       message: 'Password reset successfully',
@@ -406,7 +541,7 @@ router.post('/reset-password/:id', auth, async (req, res) => {
 });
 
 // Get recent activity
-router.get('/recent-activity', auth, async (req, res) => {
+router.get('/recent-activity', auth, auth.requireRole('admin'), async (req, res) => {
   try {
     const { range = 'today' } = req.query;
     const startDate = new Date();
@@ -422,24 +557,40 @@ router.get('/recent-activity', auth, async (req, res) => {
         startDate.setHours(0, 0, 0, 0);
     }
 
-    const [recentAttendance, recentUsers, recentAnnouncements, recentLeaves, recentFeedback] = await Promise.all([
+    const [
+      recentAttendance,
+      recentTeacherAtt,
+      recentUsers,
+      recentAnnouncements,
+      recentLeaves,
+      recentFeedback
+    ] = await Promise.all([
       Attendance.find({ date: { $gte: startDate } })
         .populate('student', 'name')
         .populate('markedBy', 'name')
         .sort({ date: -1 })
-        .limit(5),
-      User.find({ createdAt: { $gte: startDate } }).sort({ createdAt: -1 }).limit(5),
+        .limit(5)
+        .lean(),
+      TeacherAttendance.find({ date: { $gte: startDate } })
+        .populate('teacher', 'name')
+        .sort({ date: -1 })
+        .limit(4)
+        .lean(),
+      User.find({ createdAt: { $gte: startDate } }).sort({ createdAt: -1 }).limit(5).lean(),
       Announcement.find({ createdAt: { $gte: startDate } })
         .populate('createdBy', 'name')
         .sort({ createdAt: -1 })
-        .limit(5),
+        .limit(5)
+        .lean(),
       Leave.find({ createdAt: { $gte: startDate } })
         .populate('student', 'name')
         .sort({ createdAt: -1 })
-        .limit(4),
+        .limit(4)
+        .lean(),
       Feedback.find({ createdAt: { $gte: startDate } })
         .sort({ createdAt: -1 })
         .limit(4)
+        .lean()
     ]);
 
     const activities = [
@@ -447,6 +598,11 @@ router.get('/recent-activity', auth, async (req, res) => {
         type: 'attendance',
         message: `${att.markedBy?.name || 'System'} marked ${att.student?.name || 'Student'} as ${att.status} for ${att.subject}`,
         timestamp: att.date
+      })),
+      ...recentTeacherAtt.map((ta) => ({
+        type: 'faculty',
+        message: `Faculty ${ta.teacher?.name || 'Teacher'} marked ${ta.status}${ta.checkInTime ? ` at ${ta.checkInTime}` : ''}`,
+        timestamp: ta.updatedAt || ta.date
       })),
       ...recentUsers.map((user) => ({
         type: 'user',

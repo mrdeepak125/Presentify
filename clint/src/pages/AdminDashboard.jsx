@@ -7,12 +7,14 @@ import { PageTransition } from '../components/ui/MotionPrimitives';
 import AdminStats from '../components/admin/AdminStats';
 import EnhancedUserManagement from '../components/admin/EnhancedUserManagement';
 import AttendanceManagement from '../components/admin/AttendanceManagement';
+import TeacherAttendanceManagement from '../components/admin/TeacherAttendanceManagement';
 import Announcements from '../components/Announcements';
 import TimetableManagement from '../components/admin/TimetableManagement';
 import ChangePassword from '../components/ChangePassword';
 import ExamResultManagement from '../components/features/ExamResultManagement';
 import LeaveManagement from '../components/features/LeaveManagement';
 import FeeManagement from '../components/features/FeeManagement';
+import SalaryManagement from '../components/features/SalaryManagement';
 import CourseManagement from '../components/features/CourseManagement';
 import FacultyWorkloadManagement from '../components/features/FacultyWorkloadManagement';
 import FeedbackIssueReporting from '../components/features/FeedbackIssueReporting';
@@ -43,12 +45,16 @@ const AdminDashboard = () => {
         return <TimetableManagement />;
       case 'attendance':
         return <AttendanceManagement />;
+      case 'teacher-attendance':
+        return <TeacherAttendanceManagement />;
       case 'leaves':
         return <LeaveManagement userType="admin" />;
       case 'exams':
         return <ExamResultManagement userType="admin" />;
       case 'fees':
         return <FeeManagement userType="admin" />;
+      case 'salary':
+        return <SalaryManagement userType="admin" />;
       case 'feedback':
         return <FeedbackIssueReporting userType="admin" />;
       case 'announcements':

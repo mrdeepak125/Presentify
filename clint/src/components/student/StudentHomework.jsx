@@ -1,15 +1,25 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
-import { BookOpen, CheckCircle2, Clock } from 'lucide-react';
+import { BookOpen, CheckCircle2, Clock, ExternalLink, FileText, Link2, Paperclip } from 'lucide-react';
 import api from '../../utils/api';
 import ThemeCard from '../ui/ThemeCard';
 import BlurText from '../reactbits/BlurText/BlurText';
 import { EmptyState, RevealSection, StatusPill } from '../ui/MotionPrimitives';
 
+const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/api\/?$/, '');
+const resolveAssetUrl = (url) => {
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url)) return url;
+  return `${API_ORIGIN}${url.startsWith('/') ? '' : '/'}${url}`;
+};
+
 const StudentHomework = () => {
   const [homeworks, setHomeworks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [notesMap, setNotesMap] = useState({});
+  const [linksMap, setLinksMap] = useState({});
+  const [filesMap, setFilesMap] = useState({});
+  const [submittingId, setSubmittingId] = useState(null);
 
   const fetchHomeworks = useCallback(async () => {
     setLoading(true);
@@ -28,12 +38,38 @@ const StudentHomework = () => {
   }, [fetchHomeworks]);
 
   const submitHomework = async (hwId) => {
+    const file = filesMap[hwId];
+    const driveLink = (linksMap[hwId] || '').trim();
+    const notes = (notesMap[hwId] || '').trim();
+
+    if (!file && !driveLink && !notes) {
+      toast.error('Add notes, a Drive/URL link, or upload a PDF/file before submitting');
+      return;
+    }
+
+    setSubmittingId(hwId);
     try {
-      await api.post(`/homework/${hwId}/submit`, { notes: notesMap[hwId] || 'Completed' });
-      toast.success('Homework marked as submitted!');
+      if (file) {
+        const fd = new FormData();
+        fd.append('notes', notes || 'Submitted with attachment');
+        if (driveLink) fd.append('driveLink', driveLink);
+        fd.append('file', file);
+        await api.post(`/homework/${hwId}/submit`, fd, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+      } else {
+        await api.post(`/homework/${hwId}/submit`, {
+          notes: notes || 'Completed',
+          driveLink,
+        });
+      }
+      toast.success('Homework submitted successfully!');
+      setFilesMap((prev) => ({ ...prev, [hwId]: null }));
       fetchHomeworks();
-    } catch {
-      toast.error('Failed to submit homework');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to submit homework');
+    } finally {
+      setSubmittingId(null);
     }
   };
 
@@ -91,22 +127,88 @@ const StudentHomework = () => {
                 </p>
                 <p className="mt-2.5 text-sm text-slate-600 dark:text-slate-300">{hw.description}</p>
 
-                {!hw.isSubmitted && (
-                  <div className="mt-4 flex flex-col sm:flex-row gap-2 border-t border-slate-200/70 pt-3 dark:border-white/10">
+                {hw.isSubmitted ? (
+                  <div className="mt-4 rounded-xl border border-emerald-500/20 bg-emerald-500/8 px-3 py-2.5 text-xs text-emerald-800 dark:text-emerald-300 space-y-1.5">
+                    <div className="flex items-center justify-between font-semibold">
+                      <span>Submitted {hw.mySubmission?.submittedAt ? new Date(hw.mySubmission.submittedAt).toLocaleDateString() : ''}</span>
+                      {hw.mySubmission?.score !== null && hw.mySubmission?.score !== undefined && (
+                        <span className="font-mono-num text-[#17b88b]">Score: {hw.mySubmission.score}</span>
+                      )}
+                    </div>
+                    {hw.mySubmission?.notes && (
+                      <div className="text-[11px] opacity-90">Notes: {hw.mySubmission.notes}</div>
+                    )}
+                    <div className="flex flex-wrap gap-2 pt-0.5">
+                      {hw.mySubmission?.driveLink && (
+                        <a
+                          href={hw.mySubmission.driveLink}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg bg-white/80 px-2 py-1 text-[11px] font-semibold text-[#17b88b] hover:underline dark:bg-white/10"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          Open Drive / Link
+                        </a>
+                      )}
+                      {hw.mySubmission?.fileUrl && (
+                        <a
+                          href={resolveAssetUrl(hw.mySubmission.fileUrl)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg bg-white/80 px-2 py-1 text-[11px] font-semibold text-[#17b88b] hover:underline dark:bg-white/10"
+                        >
+                          <FileText className="h-3 w-3" />
+                          {hw.mySubmission.fileName || 'View Attached File'}
+                        </a>
+                      )}
+                    </div>
+                    {hw.mySubmission?.feedback && (
+                      <div>Faculty Feedback: {hw.mySubmission.feedback}</div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="mt-4 space-y-2.5 border-t border-slate-200/70 pt-3 dark:border-white/10">
                     <input
                       type="text"
-                      placeholder="Submission link or note (optional)"
+                      placeholder="Submission notes / explanation (optional)"
                       value={notesMap[hw._id] || ''}
                       onChange={(e) => setNotesMap({ ...notesMap, [hw._id]: e.target.value })}
-                      className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-white/10 dark:bg-[#181818]"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-white/10 dark:bg-[#181818]"
                     />
-                    <button
-                      type="button"
-                      onClick={() => submitHomework(hw._id)}
-                      className="rounded-xl bg-[#17b88b] px-4 py-2 text-xs font-semibold text-white hover:bg-[#149e77] cursor-pointer"
-                    >
-                      Submit Homework
-                    </button>
+                    <div className="relative">
+                      <Link2 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                      <input
+                        type="url"
+                        placeholder="Google Drive / Docs / GitHub link (optional)"
+                        value={linksMap[hw._id] || ''}
+                        onChange={(e) => setLinksMap({ ...linksMap, [hw._id]: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-2 text-xs dark:border-white/10 dark:bg-[#181818]"
+                      />
+                    </div>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <label className="inline-flex flex-1 items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-3 py-1.5 text-xs text-slate-600 hover:border-[#17b88b] dark:border-white/15 dark:bg-white/5 dark:text-slate-300 cursor-pointer truncate">
+                        <Paperclip className="h-3.5 w-3.5 text-[#17b88b] shrink-0" />
+                        <span className="truncate">
+                          {filesMap[hw._id] ? filesMap[hw._id].name : 'Attach PDF / Doc / Image (optional)'}
+                        </span>
+                        <input
+                          type="file"
+                          accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.zip,.png,.jpg,.jpeg,.webp"
+                          className="hidden"
+                          onChange={(e) =>
+                            setFilesMap({ ...filesMap, [hw._id]: e.target.files?.[0] || null })
+                          }
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={submittingId === hw._id}
+                        onClick={() => submitHomework(hw._id)}
+                        className="rounded-xl bg-[#17b88b] px-4 py-2 text-xs font-semibold text-white hover:bg-[#149e77] disabled:opacity-50 cursor-pointer shrink-0"
+                      >
+                        {submittingId === hw._id ? 'Uploading...' : 'Submit Homework'}
+                      </button>
+                    </div>
                   </div>
                 )}
               </ThemeCard>

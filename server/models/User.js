@@ -45,6 +45,10 @@ const userSchema = new mongoose.Schema({
     type: Number,
     default: 18
   },
+  baseSalary: {
+    type: Number,
+    default: 45000
+  },
   profile: {
     gender: {
       type: String,

@@ -3,6 +3,7 @@ const Exam = require('../models/Exam');
 const ExamResult = require('../models/ExamResult');
 const User = require('../models/User');
 const auth = require('../middleware/auth');
+const { buildClassRegex } = require('../utils/feeSync');
 
 const router = express.Router();
 
@@ -23,9 +24,9 @@ router.get('/', auth, async (req, res) => {
     const query = {};
 
     if (req.userRole === 'student') {
-      if (req.user.class) query.class = req.user.class;
+      if (req.user.class) query.class = buildClassRegex(req.user.class);
     } else {
-      if (className) query.class = className;
+      if (className) query.class = buildClassRegex(className);
     }
     if (status) query.status = status;
     if (semester) query.semester = Number(semester);

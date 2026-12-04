@@ -6,6 +6,11 @@ const leaveSchema = new mongoose.Schema({
     ref: 'User',
     required: true
   },
+  applicantRole: {
+    type: String,
+    enum: ['student', 'teacher'],
+    default: 'student'
+  },
   class: {
     type: String,
     default: '',
@@ -13,7 +18,7 @@ const leaveSchema = new mongoose.Schema({
   },
   leaveType: {
     type: String,
-    enum: ['Medical', 'Personal', 'Academic/OD', 'Family', 'Other'],
+    enum: ['Medical', 'Personal', 'Academic/OD', 'Family', 'Casual', 'Other'],
     default: 'Personal'
   },
   startDate: {
@@ -66,5 +71,6 @@ const leaveSchema = new mongoose.Schema({
 
 leaveSchema.index({ student: 1, status: 1 });
 leaveSchema.index({ class: 1, status: 1 });
+leaveSchema.index({ applicantRole: 1, status: 1 });
 
 module.exports = mongoose.model('Leave', leaveSchema);

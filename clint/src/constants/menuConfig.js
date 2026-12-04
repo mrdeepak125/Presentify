@@ -18,6 +18,7 @@ import {
   Sparkles,
   TrendingUp,
   Users,
+  Wallet,
 } from 'lucide-react';
 
 export const MENU_CONFIG = {
@@ -35,6 +36,7 @@ export const MENU_CONFIG = {
         { id: 'courses', label: 'Courses & Sections', shortLabel: 'Courses', icon: BookOpen },
         { id: 'timetable', label: 'Smart Timetable', shortLabel: 'Schedule', icon: Calendar },
         { id: 'attendance', label: 'Attendance Logs', shortLabel: 'Attend', icon: ClipboardCheck },
+        { id: 'teacher-attendance', label: 'Teacher Attendance', shortLabel: 'Faculty Att', icon: CalendarCheck },
         { id: 'exams', label: 'Exams & Results', shortLabel: 'Exams', icon: Award },
       ],
     },
@@ -44,6 +46,7 @@ export const MENU_CONFIG = {
         { id: 'workload', label: 'Faculty Workload', shortLabel: 'Workload', icon: Briefcase },
         { id: 'leaves', label: 'Leave Approvals', shortLabel: 'Leaves', icon: FileCheck },
         { id: 'fees', label: 'Fee Management', shortLabel: 'Fees', icon: CreditCard },
+        { id: 'salary', label: 'Faculty Payroll', shortLabel: 'Salary', icon: Wallet },
         { id: 'feedback', label: 'Feedback & Issues', shortLabel: 'Issues', icon: MessageSquareWarning },
         { id: 'announcements', label: 'Announcements', shortLabel: 'Notices', icon: Megaphone },
       ],
@@ -67,10 +70,12 @@ export const MENU_CONFIG = {
       section: 'Teaching',
       items: [
         { id: 'attendance', label: 'Mark Attendance', shortLabel: 'Attend', icon: ClipboardCheck },
+        { id: 'my-attendance', label: 'My Attendance', shortLabel: 'Self Att', icon: CalendarCheck },
         { id: 'timetable', label: 'My Timetable', shortLabel: 'Schedule', icon: Calendar },
         { id: 'homework', label: 'Homework Manager', shortLabel: 'Homework', icon: BookOpen },
         { id: 'courses', label: 'Assigned Courses', shortLabel: 'Courses', icon: GraduationCap },
         { id: 'workload', label: 'My Workload', shortLabel: 'Workload', icon: Briefcase },
+        { id: 'salary', label: 'My Salary', shortLabel: 'Salary', icon: Wallet },
       ],
     },
     {

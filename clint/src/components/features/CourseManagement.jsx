@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
-import { BookOpen, Check, Layers, Plus, Trash2, UserCheck, Users } from 'lucide-react';
+import { BookOpen, Check, Layers, Plus, Trash2, UserCheck, UserPlus, Users } from 'lucide-react';
 import api from '../../utils/api';
 import ThemeCard from '../ui/ThemeCard';
 import BlurText from '../reactbits/BlurText/BlurText';
 import CountUp from '../reactbits/CountUp/CountUp';
+import QuickAddTeacherModal from '../admin/QuickAddTeacherModal';
 import { EmptyState, RevealSection, StatusPill } from '../ui/MotionPrimitives';
 
 const CourseManagement = ({ userType }) => {
@@ -20,6 +21,7 @@ const CourseManagement = ({ userType }) => {
   const [selectedSem, setSelectedSem] = useState(user.semester || 4);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  const [showQuickTeacher, setShowQuickTeacher] = useState(false);
 
   const [form, setForm] = useState({
     code: '',
@@ -44,19 +46,22 @@ const CourseManagement = ({ userType }) => {
         const existingIds = (res.data?.registration?.courses || []).map((c) => c._id);
         setSelectedIds(existingIds);
       } else {
-        const [cRes, tRes, rRes] = await Promise.all([
+        const [cRes, tRes, rRes] = await Promise.allSettled([
           api.get('/courses'),
           isAdmin ? api.get('/admin/teachers') : Promise.resolve({ data: [] }),
           api.get('/courses/registrations'),
         ]);
-        const list = cRes.data || [];
+        const list = cRes.status === 'fulfilled' ? cRes.value.data || [] : [];
         setCourses(
           userType === 'teacher'
             ? list.filter((c) => c.assignedTeacher?._id === user.id || c.assignedTeacher === user.id)
             : list
         );
-        setTeachers(tRes.data || []);
-        setRegistrations(rRes.data || []);
+        setTeachers(tRes.status === 'fulfilled' ? tRes.value.data || [] : []);
+        setRegistrations(rRes.status === 'fulfilled' ? rRes.value.data || [] : []);
+        if (cRes.status !== 'fulfilled') {
+          toast.error('Failed to load courses');
+        }
       }
     } catch {
       toast.error('Failed to load courses');
@@ -157,14 +162,24 @@ const CourseManagement = ({ userType }) => {
           </div>
 
           {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setShowCreate((v) => !v)}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#17b88b] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#149e77] cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              {showCreate ? 'Close Builder' : 'Add Course'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowQuickTeacher(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-[#17b88b]/10 px-3.5 py-2.5 text-xs font-semibold text-[#17b88b] hover:bg-[#17b88b] hover:text-white cursor-pointer"
+              >
+                <UserPlus className="h-4 w-4" />
+                Add Faculty
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCreate((v) => !v)}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#17b88b] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#149e77] cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                {showCreate ? 'Close Builder' : 'Add Course'}
+              </button>
+            </div>
           )}
 
           {isStudent && (
@@ -515,6 +530,20 @@ const CourseManagement = ({ userType }) => {
           )}
         </>
       )}
+
+      <QuickAddTeacherModal
+        open={showQuickTeacher}
+        onClose={() => setShowQuickTeacher(false)}
+        onCreated={(newTeacher) => {
+          if (newTeacher) {
+            setTeachers((prev) =>
+              [...prev, newTeacher].sort((a, b) => a.name.localeCompare(b.name))
+            );
+          } else {
+            fetchAll();
+          }
+        }}
+      />
     </div>
   );
 };

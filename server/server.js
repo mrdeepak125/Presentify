@@ -8,6 +8,7 @@ const fileUpload = require('express-fileupload');
 dotenv.config();
 
 const { connectDB, ensureDatabaseReady, getDbStatus } = require('./config/db');
+const { startGmailObserver } = require('./services/youpiEmailObserver');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -40,7 +41,7 @@ app.use(fileUpload({
   abortOnLimit: true,
 }));
 
-const uploadsDir = path.join(__dirname, 'uploads');
+const uploadsDir = process.env.VERCEL ? '/tmp/uploads' : path.join(__dirname, 'uploads');
 try {
   fs.mkdirSync(uploadsDir, { recursive: true });
 } catch {
@@ -75,12 +76,14 @@ const adminRoutes = require('./routes/admin');
 const teacherRoutes = require('./routes/teachers');
 const studentRoutes = require('./routes/students');
 const attendanceRoutes = require('./routes/attendance');
+const teacherAttendanceRoutes = require('./routes/teacherAttendance');
 const announcementRoutes = require('./routes/announcements');
 const timetableRoutes = require('./routes/timetable');
 const homeworkRoutes = require('./routes/homework');
 const examRoutes = require('./routes/exams');
 const leaveRoutes = require('./routes/leaves');
 const feeRoutes = require('./routes/fees');
+const salaryRoutes = require('./routes/salary');
 const courseRoutes = require('./routes/courses');
 const workloadRoutes = require('./routes/workload');
 const feedbackRoutes = require('./routes/feedback');
@@ -92,12 +95,14 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/teacher', teacherRoutes);
 app.use('/api/student', studentRoutes);
 app.use('/api/attendance', attendanceRoutes);
+app.use('/api/teacher-attendance', teacherAttendanceRoutes);
 app.use('/api/announcement', announcementRoutes);
 app.use('/api/timetable', timetableRoutes);
 app.use('/api/homework', homeworkRoutes);
 app.use('/api/exams', examRoutes);
 app.use('/api/leaves', leaveRoutes);
 app.use('/api/fees', feeRoutes);
+app.use('/api/salary', salaryRoutes);
 app.use('/api/courses', courseRoutes);
 app.use('/api/workload', workloadRoutes);
 app.use('/api/feedback', feedbackRoutes);
@@ -131,6 +136,7 @@ async function startServer() {
   app.listen(PORT, () => {
     console.log(`Server is running on port ${PORT}`);
     console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
+    startGmailObserver();
   });
 }
 

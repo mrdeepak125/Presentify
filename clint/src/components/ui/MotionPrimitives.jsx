@@ -1,17 +1,13 @@
 import React from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
 
-/**
- * MotionSites-inspired staggered choreography & liquid glass primitives
- * powered by motion/react spring physics.
- */
 export const RevealSection = ({ children, delay = 0, className = '' }) => (
   <motion.div
-    initial={{ opacity: 0, y: 14 }}
+    initial={{ opacity: 0, y: 8 }}
     animate={{ opacity: 1, y: 0 }}
     transition={{
-      duration: 0.42,
-      delay: delay / 1000,
+      duration: 0.2,
+      delay: Math.min(delay, 120) / 1000,
       ease: [0.22, 1, 0.36, 1],
     }}
     className={className}
@@ -28,7 +24,7 @@ export const StaggerGrid = ({ children, className = '' }) => (
       hidden: {},
       show: {
         transition: {
-          staggerChildren: 0.055,
+          staggerChildren: 0.025,
         },
       },
     }}
@@ -41,12 +37,11 @@ export const StaggerGrid = ({ children, className = '' }) => (
 export const StaggerItem = ({ children, className = '' }) => (
   <motion.div
     variants={{
-      hidden: { opacity: 0, y: 12, scale: 0.985 },
+      hidden: { opacity: 0, y: 8 },
       show: {
         opacity: 1,
         y: 0,
-        scale: 1,
-        transition: { type: 'spring', stiffness: 320, damping: 26 },
+        transition: { duration: 0.18, ease: [0.22, 1, 0.36, 1] },
       },
     }}
     className={className}
@@ -56,18 +51,15 @@ export const StaggerItem = ({ children, className = '' }) => (
 );
 
 export const PageTransition = ({ activeKey, children, className = '' }) => (
-  <AnimatePresence mode="wait">
-    <motion.div
-      key={activeKey}
-      initial={{ opacity: 0, y: 10, filter: 'blur(4px)' }}
-      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-      exit={{ opacity: 0, y: -8, filter: 'blur(4px)' }}
-      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-      className={className}
-    >
-      {children}
-    </motion.div>
-  </AnimatePresence>
+  <motion.div
+    key={activeKey}
+    initial={{ opacity: 0, y: 6 }}
+    animate={{ opacity: 1, y: 0 }}
+    transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+    className={className}
+  >
+    {children}
+  </motion.div>
 );
 
 export const StatusPill = ({ status, children, className = '' }) => {
@@ -94,11 +86,7 @@ export const StatusPill = ({ status, children, className = '' }) => {
 };
 
 export const EmptyState = ({ icon: Icon, title, description, action }) => (
-  <motion.div
-    initial={{ opacity: 0, scale: 0.98 }}
-    animate={{ opacity: 1, scale: 1 }}
-    className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300/80 bg-slate-50/60 px-6 py-12 text-center dark:border-slate-700/80 dark:bg-slate-900/40"
-  >
+  <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300/80 bg-slate-50/60 px-6 py-12 text-center dark:border-slate-700/80 dark:bg-slate-900/40">
     {Icon && (
       <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
         <Icon className="h-6 w-6" />
@@ -113,5 +101,5 @@ export const EmptyState = ({ icon: Icon, title, description, action }) => (
       </p>
     )}
     {action && <div className="mt-4">{action}</div>}
-  </motion.div>
+  </div>
 );

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import { CalendarPlus, CheckCircle2, Cpu, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react';
+import { CalendarPlus, CheckCircle2, Cpu, Plus, Save, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import api from '../../utils/api';
 import ThemeCard from '../ui/ThemeCard';
 import { StatusPill } from '../ui/MotionPrimitives';
@@ -13,8 +13,22 @@ const DEFAULT_SLOTS = [
   { periodNumber: 5, startTime: '14:00', endTime: '15:00' },
 ];
 
-const SmartTimetableGenerator = ({ onSaved }) => {
-  const [teachers, setTeachers] = useState([]);
+const formatTeacherLabel = (t) => {
+  const subj = t.profile?.subjects?.length ? ` (${t.profile.subjects.slice(0, 2).join(', ')})` : '';
+  return `${t.name} — ${t.department || 'Faculty'}${subj}`;
+};
+
+const SmartTimetableGenerator = ({
+  onSaved,
+  teachersProp = null,
+  classesProp = null,
+  onRequestAddTeacher,
+}) => {
+  const [internalTeachers, setInternalTeachers] = useState([]);
+  const [internalClasses, setInternalClasses] = useState([]);
+  const teachers = teachersProp !== null ? teachersProp : internalTeachers;
+  const classes = classesProp !== null ? classesProp : internalClasses;
+
   const [className, setClassName] = useState('CSE-4B');
   const [roomsInput, setRoomsInput] = useState('Room 201, Room 202, CS Lab-1');
   const [effectiveFrom, setEffectiveFrom] = useState(() => new Date().toISOString().split('T')[0]);
@@ -36,23 +50,31 @@ const SmartTimetableGenerator = ({ onSaved }) => {
   const [result, setResult] = useState(null);
 
   useEffect(() => {
-    api
-      .get('/admin/teachers')
-      .then((res) => {
-        const list = res.data || [];
-        setTeachers(list);
-        if (list.length > 0) {
-          setSubjects((prev) =>
-            prev.map((s, idx) => ({
-              ...s,
-              teacherId: s.teacherId || list[idx % list.length]._id,
-            }))
-          );
-          setUnavailableTeacherId(list[0]._id);
-        }
+    if (teachersProp !== null) return;
+    Promise.all([
+      api.get('/admin/teachers'),
+      api.get('/admin/classes').catch(() => ({ data: [] })),
+    ])
+      .then(([tRes, cRes]) => {
+        setInternalTeachers(tRes.data || []);
+        setInternalClasses(cRes.data || []);
       })
-      .catch(() => {});
-  }, []);
+      .catch(() => {
+        toast.error('Failed to load teachers list');
+      });
+  }, [teachersProp]);
+
+  useEffect(() => {
+    if (teachers.length > 0) {
+      setSubjects((prev) =>
+        prev.map((s, idx) => ({
+          ...s,
+          teacherId: s.teacherId || teachers[idx % teachers.length]._id,
+        }))
+      );
+      setUnavailableTeacherId((prev) => prev || teachers[0]._id);
+    }
+  }, [teachers]);
 
   const addSubject = () => {
     setSubjects((prev) => [
@@ -159,10 +181,16 @@ const SmartTimetableGenerator = ({ onSaved }) => {
               <input
                 type="text"
                 required
+                list="smart-tt-classes"
                 value={className}
                 onChange={(e) => setClassName(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-white/10 dark:bg-[#181818]"
               />
+              <datalist id="smart-tt-classes">
+                {classes.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-500 mb-1">Rooms Pool</label>
@@ -195,17 +223,28 @@ const SmartTimetableGenerator = ({ onSaved }) => {
 
           {/* Subject Allocations */}
           <div>
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Subject & Faculty Requirements
               </span>
-              <button
-                type="button"
-                onClick={addSubject}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[#17b88b] hover:underline cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" /> Add Subject
-              </button>
+              <div className="flex items-center gap-3">
+                {onRequestAddTeacher && (
+                  <button
+                    type="button"
+                    onClick={onRequestAddTeacher}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" /> Quick Add Faculty
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={addSubject}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#17b88b] hover:underline cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Add Subject
+                </button>
+              </div>
             </div>
             <div className="space-y-2.5">
               {subjects.map((sub, idx) => (
@@ -234,7 +273,7 @@ const SmartTimetableGenerator = ({ onSaved }) => {
                   >
                     <option value="">Select Teacher</option>
                     {teachers.map((t) => (
-                      <option key={t._id} value={t._id}>{t.name}</option>
+                      <option key={t._id} value={t._id}>{formatTeacherLabel(t)}</option>
                     ))}
                   </select>
                   <input
@@ -265,7 +304,7 @@ const SmartTimetableGenerator = ({ onSaved }) => {
                     <button
                       type="button"
                       onClick={() => setSubjects(subjects.filter((_, i) => i !== idx))}
-                      className="sm:col-span-1 flex justify-center p-2 text-rose-500 hover:bg-rose-500/10 rounded-xl"
+                      className="sm:col-span-1 flex justify-center p-2 text-rose-500 hover:bg-rose-500/10 rounded-xl cursor-pointer"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -286,6 +325,7 @@ const SmartTimetableGenerator = ({ onSaved }) => {
                 onChange={(e) => setUnavailableTeacherId(e.target.value)}
                 className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-white/10 dark:bg-[#181818]"
               >
+                <option value="">Select Teacher</option>
                 {teachers.map((t) => (
                   <option key={t._id} value={t._id}>{t.name}</option>
                 ))}
@@ -325,7 +365,7 @@ const SmartTimetableGenerator = ({ onSaved }) => {
                       <button
                         type="button"
                         onClick={() => removeConstraint(tId, k)}
-                        className="hover:text-rose-500"
+                        className="hover:text-rose-500 cursor-pointer"
                       >
                         ×
                       </button>

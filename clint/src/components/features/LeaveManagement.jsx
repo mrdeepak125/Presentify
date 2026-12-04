@@ -8,8 +8,14 @@ import { EmptyState, RevealSection, StatusPill } from '../ui/MotionPrimitives';
 
 const LeaveManagement = ({ userType }) => {
   const isStudent = userType === 'student';
+  const isTeacher = userType === 'teacher';
+  const [teacherMode, setTeacherMode] = useState('approvals'); // 'approvals' | 'my'
+  const showApplySection = isStudent || (isTeacher && teacherMode === 'my');
+
   const [leaves, setLeaves] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [reviewingId, setReviewingId] = useState(null);
   const [statusFilter, setStatusFilter] = useState('');
   const [remarksMap, setRemarksMap] = useState({});
 
@@ -23,9 +29,10 @@ const LeaveManagement = ({ userType }) => {
   const fetchLeaves = useCallback(async () => {
     setLoading(true);
     try {
-      const url = isStudent ? '/leaves/my' : '/leaves';
+      const fetchMine = isStudent || (isTeacher && teacherMode === 'my');
+      const url = fetchMine ? '/leaves/my' : '/leaves';
       const res = await api.get(url, {
-        params: !isStudent && statusFilter ? { status: statusFilter } : {},
+        params: !fetchMine && statusFilter ? { status: statusFilter } : {},
       });
       setLeaves(res.data || []);
     } catch {
@@ -33,7 +40,7 @@ const LeaveManagement = ({ userType }) => {
     } finally {
       setLoading(false);
     }
-  }, [isStudent, statusFilter]);
+  }, [isStudent, isTeacher, teacherMode, statusFilter]);
 
   useEffect(() => {
     fetchLeaves();
@@ -41,6 +48,7 @@ const LeaveManagement = ({ userType }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitting(true);
     try {
       await api.post('/leaves', form);
       toast.success('Leave application submitted');
@@ -48,10 +56,13 @@ const LeaveManagement = ({ userType }) => {
       fetchLeaves();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to submit leave');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleReview = async (id, status) => {
+    setReviewingId(id);
     try {
       const res = await api.patch(`/leaves/${id}/review`, {
         status,
@@ -61,6 +72,8 @@ const LeaveManagement = ({ userType }) => {
       fetchLeaves();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Action failed');
+    } finally {
+      setReviewingId(null);
     }
   };
 
@@ -80,15 +93,41 @@ const LeaveManagement = ({ userType }) => {
             </h2>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isTeacher && (
+              <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 dark:border-white/10 dark:bg-[#202124]">
+                <button
+                  type="button"
+                  onClick={() => setTeacherMode('approvals')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                    teacherMode === 'approvals'
+                      ? 'bg-[#17b88b] text-white'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Student Approvals
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTeacherMode('my')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                    teacherMode === 'my'
+                      ? 'bg-[#17b88b] text-white'
+                      : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  My Leave Requests
+                </button>
+              </div>
+            )}
             <StatusPill status="warning">{pendingCount} Pending</StatusPill>
             <StatusPill status="success">{approvedCount} Approved</StatusPill>
           </div>
         </div>
       </RevealSection>
 
-      {/* Student Leave Application Form */}
-      {isStudent && (
+      {/* Student or Teacher Leave Application Form */}
+      {showApplySection && (
         <RevealSection delay={60}>
           <ThemeCard>
             <h3 className="font-display text-lg font-bold mb-4">Request Leave</h3>
@@ -103,7 +142,7 @@ const LeaveManagement = ({ userType }) => {
                     onChange={(e) => setForm({ ...form, leaveType: e.target.value })}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-white/10 dark:bg-[#181818]"
                   >
-                    {['Medical', 'Personal', 'Academic/OD', 'Family', 'Other'].map((t) => (
+                    {['Medical', 'Casual', 'Personal', 'Academic/OD', 'Family', 'Other'].map((t) => (
                       <option key={t} value={t}>{t}</option>
                     ))}
                   </select>
@@ -150,10 +189,11 @@ const LeaveManagement = ({ userType }) => {
 
               <button
                 type="submit"
-                className="inline-flex items-center gap-2 rounded-xl bg-[#17b88b] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#149e77] cursor-pointer"
+                disabled={submitting}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#17b88b] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#149e77] disabled:opacity-50 cursor-pointer"
               >
                 <Send className="h-4 w-4" />
-                Submit Leave Application
+                {submitting ? 'Submitting...' : 'Submit Leave Application'}
               </button>
             </form>
           </ThemeCard>
@@ -161,7 +201,7 @@ const LeaveManagement = ({ userType }) => {
       )}
 
       {/* Filter Bar for Admin/Teacher */}
-      {!isStudent && (
+      {!showApplySection && (
         <div className="flex flex-wrap items-center gap-2">
           {['', 'pending', 'approved', 'rejected'].map((st) => (
             <button
@@ -196,14 +236,18 @@ const LeaveManagement = ({ userType }) => {
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    {!isStudent && (
+                    {!showApplySection && (
                       <span className="font-semibold text-sm">{lv.student?.name}</span>
                     )}
-                    {lv.class && (
+                    {lv.applicantRole === 'teacher' ? (
+                      <span className="rounded-md bg-purple-500/10 px-2 py-0.5 text-xs font-semibold text-purple-600 dark:text-purple-400">
+                        Faculty {lv.class ? `• ${lv.class}` : ''}
+                      </span>
+                    ) : lv.class ? (
                       <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium dark:bg-white/10">
                         {lv.class}
                       </span>
-                    )}
+                    ) : null}
                     <StatusPill status="info">{lv.leaveType}</StatusPill>
                     <StatusPill
                       status={
@@ -245,7 +289,7 @@ const LeaveManagement = ({ userType }) => {
                   </div>
                 </div>
 
-                {!isStudent && lv.status === 'pending' && (
+                {!showApplySection && lv.status === 'pending' && (
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
                     <input
                       type="text"
@@ -257,15 +301,17 @@ const LeaveManagement = ({ userType }) => {
                     <div className="flex gap-2">
                       <button
                         type="button"
+                        disabled={reviewingId === lv._id}
                         onClick={() => handleReview(lv._id, 'approved')}
-                        className="flex-1 sm:flex-none rounded-xl bg-[#17b88b] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#149e77] cursor-pointer"
+                        className="flex-1 sm:flex-none rounded-xl bg-[#17b88b] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#149e77] disabled:opacity-50 cursor-pointer"
                       >
-                        Approve & Sync
+                        {reviewingId === lv._id ? 'Syncing...' : 'Approve & Sync'}
                       </button>
                       <button
                         type="button"
+                        disabled={reviewingId === lv._id}
                         onClick={() => handleReview(lv._id, 'rejected')}
-                        className="flex-1 sm:flex-none rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-400 cursor-pointer"
+                        className="flex-1 sm:flex-none rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-400 cursor-pointer"
                       >
                         Reject
                       </button>

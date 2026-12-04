@@ -51,7 +51,7 @@ const attendanceSchema = new mongoose.Schema({
   timestamps: true
 });
 
-attendanceSchema.index({ student: 1, date: 1, subject: 1 }, { unique: true });
+attendanceSchema.index({ student: 1, date: 1, subject: 1, periodNumber: 1 }, { unique: true });
 attendanceSchema.index({ class: 1, date: -1 });
 attendanceSchema.index({ subject: 1, periodNumber: 1 });
 

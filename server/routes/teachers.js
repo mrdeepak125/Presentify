@@ -3,23 +3,25 @@ const User = require('../models/User');
 const Timetable = require('../models/Timetable');
 const Homework = require('../models/Homework');
 const auth = require('../middleware/auth');
+const { buildClassRegex } = require('../utils/feeSync');
 const dotenv = require('dotenv');
 dotenv.config();
 
 const router = express.Router();
 
-// Get all students for attendance (with optional class filtering)
+// Get all students for attendance (with optional case-insensitive class filtering)
 router.get('/students', auth, async (req, res) => {
   try {
     const { class: className } = req.query;
     const query = { role: 'student', isActive: true };
-    if (className) {
-      query.class = className;
+    if (className && className.trim()) {
+      query.class = buildClassRegex(className.trim());
     }
 
     const students = await User.find(query)
       .select('name email profile.uniqueId profile.photo class semester department section')
-      .sort({ name: 1 });
+      .sort({ name: 1 })
+      .lean();
 
     res.json(students);
   } catch (error) {
@@ -39,8 +41,9 @@ router.get('/timetable', auth, async (req, res) => {
     // Keep latest timetable per class
     const latestByClass = new Map();
     timetables.forEach((tt) => {
-      if (!latestByClass.has(tt.class)) {
-        latestByClass.set(tt.class, tt);
+      const key = (tt.class || '').trim().toLowerCase();
+      if (!latestByClass.has(key)) {
+        latestByClass.set(key, tt);
       }
     });
 
@@ -53,7 +56,8 @@ router.get('/timetable', auth, async (req, res) => {
         const targetDay = mergedDays.find((md) => md.day === d.day);
         if (!targetDay) return;
         d.periods.forEach((p) => {
-          if (p.teacher && p.teacher._id.toString() === teacherId) {
+          const pTeacherId = (p.teacher?._id || p.teacher)?.toString();
+          if (pTeacherId && pTeacherId === teacherId) {
             classesSet.add(tt.class);
             targetDay.periods.push({
               ...p.toObject(),
@@ -95,7 +99,7 @@ router.get('/timetable', auth, async (req, res) => {
 // Legacy alias support for /api/teacher/homework
 router.get('/homework', auth, async (req, res) => {
   try {
-    const homeworks = await Homework.find({ assignedBy: req.userId }).sort({ createdAt: -1 });
+    const homeworks = await Homework.find({ assignedBy: req.userId }).sort({ createdAt: -1 }).lean();
     res.json(homeworks);
   } catch (error) {
     console.error(error);

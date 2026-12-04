@@ -16,6 +16,23 @@ const submissionSchema = new mongoose.Schema({
     default: '',
     trim: true
   },
+  driveLink: {
+    type: String,
+    default: '',
+    trim: true
+  },
+  fileUrl: {
+    type: String,
+    default: ''
+  },
+  fileName: {
+    type: String,
+    default: ''
+  },
+  fileType: {
+    type: String,
+    default: ''
+  },
   submittedAt: {
     type: Date,
     default: Date.now

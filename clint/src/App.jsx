@@ -7,6 +7,7 @@ import AdminDashboard from './pages/AdminDashboard';
 import TeacherDashboard from './pages/TeacherDashboard';
 import StudentDashboard from './pages/StudentDashboard';
 import Login from './pages/Login';
+import PublicPayPage from './pages/PublicPayPage';
 import ProtectedRoute from './components/ProtectedRoute';
 
 function App() {
@@ -44,6 +45,7 @@ function App() {
             />
             <Routes>
               <Route path="/login" element={<Login />} />
+              <Route path="/pay/:orderRef" element={<PublicPayPage />} />
               <Route
                 path="/admin/*"
                 element={

@@ -116,7 +116,7 @@ export default function CountUp({
   from = 0,
   direction = 'up',
   delay = 0,
-  duration = 2,
+  duration = 0.65,
   className = '',
   style,
   startWhen = true,

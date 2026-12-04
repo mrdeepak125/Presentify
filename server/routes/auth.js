@@ -95,6 +95,7 @@ router.post('/change-password', auth, async (req, res) => {
     const hashedPassword = await bcrypt.hash(newPassword, 12);
     user.password = hashedPassword;
     await user.save();
+    auth.invalidateCache(userId);
 
     res.json({ message: 'Password changed successfully' });
   } catch (error) {

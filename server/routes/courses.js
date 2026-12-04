@@ -15,11 +15,14 @@ router.get('/', auth, async (req, res) => {
     if (type) query.type = type;
     if (section) query.sections = section;
 
-    const courses = await Course.find(query)
-      .populate('assignedTeacher', 'name email profile.subjects')
-      .sort({ semester: 1, code: 1 });
+    const [courses, registrations] = await Promise.all([
+      Course.find(query)
+        .populate('assignedTeacher', 'name email profile.subjects')
+        .sort({ semester: 1, code: 1 })
+        .lean(),
+      CourseRegistration.find().select('courses').lean()
+    ]);
 
-    const registrations = await CourseRegistration.find().select('courses');
     const enrollmentMap = {};
     registrations.forEach((reg) => {
       reg.courses.forEach((cid) => {
@@ -29,7 +32,7 @@ router.get('/', auth, async (req, res) => {
     });
 
     const enriched = courses.map((c) => ({
-      ...c.toObject(),
+      ...c,
       enrolledCount: enrollmentMap[c._id.toString()] || 0
     }));
 
@@ -135,20 +138,21 @@ router.delete('/:id', auth, auth.requireRole('admin'), async (req, res) => {
 router.get('/my-registration', auth, auth.requireRole('student'), async (req, res) => {
   try {
     const semester = Number(req.query.semester || req.user.semester || 1);
-    const registration = await CourseRegistration.findOne({
-      student: req.userId,
-      semester
-    }).populate({
-      path: 'courses',
-      populate: { path: 'assignedTeacher', select: 'name email' }
-    });
-
-    const availableCourses = await Course.find({
-      isActive: true,
-      $or: [{ semester }, { sections: req.user.class }]
-    })
-      .populate('assignedTeacher', 'name email')
-      .sort({ type: 1, code: 1 });
+    const [registration, availableCourses] = await Promise.all([
+      CourseRegistration.findOne({
+        student: req.userId,
+        semester
+      }).populate({
+        path: 'courses',
+        populate: { path: 'assignedTeacher', select: 'name email' }
+      }),
+      Course.find({
+        isActive: true,
+        $or: [{ semester }, { sections: req.user.class }]
+      })
+        .populate('assignedTeacher', 'name email')
+        .sort({ type: 1, code: 1 })
+    ]);
 
     res.json({
       semester,
@@ -212,10 +216,31 @@ router.get('/registrations', auth, auth.requireRole('admin', 'teacher'), async (
     const registrations = await CourseRegistration.find()
       .populate('student', 'name email class profile.uniqueId semester')
       .populate('courses', 'code title credits type')
-      .sort({ updatedAt: -1 });
+      .sort({ updatedAt: -1 })
+      .lean();
     res.json(registrations);
   } catch (error) {
     console.error('Error fetching registrations:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Admin: Approve or lock a student course registration
+router.patch('/registrations/:id/status', auth, auth.requireRole('admin'), async (req, res) => {
+  try {
+    const { status } = req.body || {};
+    if (!['registered', 'approved', 'locked'].includes(status)) {
+      return res.status(400).json({ message: 'Invalid registration status' });
+    }
+    const updated = await CourseRegistration.findByIdAndUpdate(
+      req.params.id,
+      { status },
+      { new: true }
+    );
+    if (!updated) return res.status(404).json({ message: 'Registration not found' });
+    res.json(updated);
+  } catch (error) {
+    console.error('Error updating registration status:', error);
     res.status(500).json({ message: 'Server error' });
   }
 });

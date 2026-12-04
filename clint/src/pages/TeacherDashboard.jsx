@@ -5,12 +5,14 @@ import Header from '../components/Header';
 import AuroraBackground from '../components/ui/AuroraBackground';
 import { PageTransition } from '../components/ui/MotionPrimitives';
 import ClassAttendance from '../components/teacher/ClassAttendance';
+import TeacherSelfAttendance from '../components/teacher/TeacherSelfAttendance';
 import TeacherTimetable from '../components/teacher/TeacherTimetable';
 import HomeworkSection from '../components/teacher/HomeworkSection';
 import Announcements from '../components/Announcements';
 import ChangePassword from '../components/ChangePassword';
 import CourseManagement from '../components/features/CourseManagement';
 import FacultyWorkloadManagement from '../components/features/FacultyWorkloadManagement';
+import SalaryManagement from '../components/features/SalaryManagement';
 import ExamResultManagement from '../components/features/ExamResultManagement';
 import LeaveManagement from '../components/features/LeaveManagement';
 import FeedbackIssueReporting from '../components/features/FeedbackIssueReporting';
@@ -30,6 +32,8 @@ const TeacherDashboard = () => {
     switch (activeTab) {
       case 'attendance':
         return <ClassAttendance />;
+      case 'my-attendance':
+        return <TeacherSelfAttendance />;
       case 'timetable':
         return <TeacherTimetable />;
       case 'homework':
@@ -38,6 +42,8 @@ const TeacherDashboard = () => {
         return <CourseManagement userType="teacher" />;
       case 'workload':
         return <FacultyWorkloadManagement userType="teacher" />;
+      case 'salary':
+        return <SalaryManagement userType="teacher" />;
       case 'exams':
         return <ExamResultManagement userType="teacher" />;
       case 'leaves':

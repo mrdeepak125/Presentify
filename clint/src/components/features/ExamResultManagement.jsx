@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import toast from 'react-hot-toast';
 import {
   Award,
@@ -26,9 +26,12 @@ const ExamResultManagement = ({ userType }) => {
   const [selectedExam, setSelectedExam] = useState(null);
   const [examDetails, setExamDetails] = useState({ results: [], summary: {} });
   const [students, setStudents] = useState([]);
+  const [classes, setClasses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [reportModal, setReportModal] = useState(null);
+  const [pendingExamModal, setPendingExamModal] = useState(null);
+  const panelRef = useRef(null);
 
   const [examForm, setExamForm] = useState({
     title: '',
@@ -50,8 +53,12 @@ const ExamResultManagement = ({ userType }) => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const examsRes = await api.get('/exams');
+      const [examsRes, clsRes] = await Promise.all([
+        api.get('/exams'),
+        isStaff ? api.get('/admin/classes').catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+      ]);
       setExams(examsRes.data || []);
+      setClasses(clsRes.data || []);
 
       if (!isStaff) {
         const res = await api.get('/exams/student/my-results');
@@ -70,23 +77,58 @@ const ExamResultManagement = ({ userType }) => {
   }, [loadData]);
 
   const openExamPanel = async (exam) => {
+    if (!isStaff) {
+      const existingMine = (myResults.results || []).find(
+        (r) => String(r.exam?._id || r.exam) === String(exam._id)
+      );
+      if (existingMine) {
+        setReportModal({ ...existingMine, exam });
+        return;
+      }
+      try {
+        const resDetails = await api.get(`/exams/${exam._id}/results`);
+        const firstResult = resDetails.data?.results?.[0];
+        if (firstResult) {
+          setReportModal({ ...firstResult, exam });
+        } else {
+          setPendingExamModal(exam);
+        }
+      } catch (err) {
+        console.error(err);
+        toast.error('Failed to load exam result');
+      }
+      return;
+    }
+
     setSelectedExam(exam);
+    setTimeout(() => {
+      panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
     try {
       const [resDetails, stuRes] = await Promise.all([
         api.get(`/exams/${exam._id}/results`),
-        isStaff ? api.get('/teacher/students', { params: { class: exam.class } }) : Promise.resolve({ data: [] }),
+        api.get('/teacher/students', { params: { class: exam.class } }),
       ]);
       setExamDetails(resDetails.data);
       setStudents(stuRes.data || []);
+      const firstStudentId = stuRes.data?.[0]?._id || '';
+      const existingRes = (resDetails.data?.results || []).find(
+        (r) => (r.student?._id || r.student) === firstStudentId
+      );
       setMarksForm({
-        studentId: stuRes.data?.[0]?._id || '',
-        marks: (exam.subjects || []).map((s) => ({
-          subjectName: s.subjectName,
-          obtainedMarks: '',
-          maxMarks: s.maxMarks,
-          passingMarks: s.passingMarks,
-        })),
-        remarks: '',
+        studentId: firstStudentId,
+        marks: (exam.subjects || []).map((s) => {
+          const prevMark = existingRes?.marks?.find(
+            (m) => m.subjectName.toLowerCase() === s.subjectName.toLowerCase()
+          );
+          return {
+            subjectName: s.subjectName,
+            obtainedMarks: prevMark ? prevMark.obtainedMarks : '',
+            maxMarks: s.maxMarks,
+            passingMarks: s.passingMarks,
+          };
+        }),
+        remarks: existingRes?.remarks || '',
       });
     } catch (err) {
       console.error(err);
@@ -305,11 +347,17 @@ const ExamResultManagement = ({ userType }) => {
                   <input
                     type="text"
                     required
+                    list="exam-classes-list"
                     value={examForm.class}
                     onChange={(e) => setExamForm({ ...examForm, class: e.target.value })}
                     placeholder="e.g., CSE-4A"
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-[#17b88b] dark:border-white/10 dark:bg-[#181818]"
                   />
+                  <datalist id="exam-classes-list">
+                    {classes.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
@@ -564,7 +612,8 @@ const ExamResultManagement = ({ userType }) => {
 
       {/* Selected Exam Results & Marks Entry Drawer/Panel */}
       {selectedExam && (
-        <ThemeCard>
+        <div ref={panelRef}>
+          <ThemeCard>
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5 border-b border-slate-200/70 pb-4 dark:border-white/10">
             <div>
               <h3 className="font-display text-xl font-bold">{selectedExam.title}</h3>
@@ -609,7 +658,27 @@ const ExamResultManagement = ({ userType }) => {
                   <label className="block text-xs font-semibold text-slate-500 mb-1">Student</label>
                   <select
                     value={marksForm.studentId}
-                    onChange={(e) => setMarksForm({ ...marksForm, studentId: e.target.value })}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const existingRes = (examDetails.results || []).find(
+                        (r) => (r.student?._id || r.student) === nextId
+                      );
+                      setMarksForm({
+                        studentId: nextId,
+                        marks: (selectedExam.subjects || []).map((s) => {
+                          const prevMark = existingRes?.marks?.find(
+                            (m) => m.subjectName.toLowerCase() === s.subjectName.toLowerCase()
+                          );
+                          return {
+                            subjectName: s.subjectName,
+                            obtainedMarks: prevMark ? prevMark.obtainedMarks : '',
+                            maxMarks: s.maxMarks,
+                            passingMarks: s.passingMarks,
+                          };
+                        }),
+                        remarks: existingRes?.remarks || '',
+                      });
+                    }}
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-white/10 dark:bg-[#181818]"
                   >
                     <option value="">Select student...</option>
@@ -727,7 +796,65 @@ const ExamResultManagement = ({ userType }) => {
               ))}
             </div>
           )}
-        </ThemeCard>
+          </ThemeCard>
+        </div>
+      )}
+
+      {/* Pending Result Modal (when faculty hasn't graded/published marks yet) */}
+      {pendingExamModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-white/10 dark:bg-[#202124] space-y-4">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-3 dark:border-white/10">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-500">
+                  Evaluation In Progress
+                </div>
+                <h3 className="font-display text-lg font-bold mt-0.5">{pendingExamModal.title}</h3>
+                <p className="text-xs text-slate-500">
+                  {pendingExamModal.examType} • {pendingExamModal.class} • Sem {pendingExamModal.semester}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingExamModal(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-amber-500/20 bg-amber-500/8 p-3.5 text-xs text-amber-700 dark:text-amber-300">
+              Your marks for this assessment have not been uploaded/graded by faculty yet. Once entered, your official report card and SGPA will appear here automatically.
+            </div>
+
+            <div>
+              <div className="text-xs font-semibold text-slate-500 mb-2">Exam Subjects & Passing Criteria</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {(pendingExamModal.subjects || []).map((s, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between rounded-lg border border-slate-200/80 px-3 py-2 text-xs dark:border-white/10"
+                  >
+                    <span className="font-semibold">{s.subjectName}</span>
+                    <span className="font-mono-num text-slate-500">
+                      Pass {s.passingMarks}/{s.maxMarks}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setPendingExamModal(null)}
+                className="rounded-xl bg-[#17b88b] px-4 py-2 text-xs font-semibold text-white hover:bg-[#149e77] cursor-pointer"
+              >
+                Got It
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Formal Printable Marksheet Modal */}

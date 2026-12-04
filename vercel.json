@@ -8,7 +8,7 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 30,
-      "includeFiles": "server/{config,middleware,models,routes,utils}/**"
+      "includeFiles": "server/{config,middleware,models,routes,services,utils}/**"
     }
   },
   "rewrites": [

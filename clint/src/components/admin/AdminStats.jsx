@@ -5,6 +5,9 @@ import {
   Award,
   BookOpen,
   Calendar,
+  CalendarCheck,
+  ClipboardCheck,
+  CreditCard,
   Database,
   FileCheck,
   Flame,
@@ -12,6 +15,7 @@ import {
   MessageSquareWarning,
   Radar,
   TrendingUp,
+  UserPlus,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -27,6 +31,7 @@ const AdminStats = ({ setActiveTab }) => {
     totalTeachers: 0,
     totalAdmins: 0,
     totalAttendance: 0,
+    teacherAttendanceToday: 0,
     pendingLeaves: 0,
     openFeedback: 0,
     totalCourses: 0,
@@ -88,17 +93,17 @@ const AdminStats = ({ setActiveTab }) => {
   const kpis = [
     { label: 'Active Students', value: stats.totalStudents, icon: GraduationCap, tab: 'users' },
     { label: 'Faculty Members', value: stats.totalTeachers, icon: Users, tab: 'workload' },
-    { label: 'Active Courses', value: stats.totalCourses, icon: BookOpen, tab: 'courses' },
+    { label: 'Student Att. Today', value: stats.totalAttendance, icon: ClipboardCheck, tab: 'attendance' },
+    { label: 'Faculty Present Today', value: stats.teacherAttendanceToday, icon: CalendarCheck, tab: 'teacher-attendance' },
     { label: 'Fee Collected', value: stats.feeCollected, prefix: '₹', icon: Wallet, tab: 'fees' },
+    { label: 'Active Courses', value: stats.totalCourses, icon: BookOpen, tab: 'courses' },
     { label: 'Pending Leaves', value: stats.pendingLeaves, icon: FileCheck, tab: 'leaves' },
-    { label: 'Open Issues', value: stats.openFeedback, icon: MessageSquareWarning, tab: 'feedback' },
     {
       label: 'At-Risk Students',
       value: (riskSummary.criticalCount || 0) + (riskSummary.attentionNeededCount || 0),
       icon: Radar,
       tab: 'risk',
     },
-    { label: 'Exams Scheduled', value: stats.totalExams, icon: Award, tab: 'exams' },
   ];
 
   return (
@@ -160,6 +165,30 @@ const AdminStats = ({ setActiveTab }) => {
         })}
       </StaggerGrid>
 
+      {/* Quick Operational Shortcuts */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        {[
+          { id: 'users', label: 'Manage Users / Faculty', icon: UserPlus },
+          { id: 'teacher-attendance', label: 'Mark Teacher Att.', icon: CalendarCheck },
+          { id: 'timetable', label: 'Build Timetable', icon: Calendar },
+          { id: 'fees', label: 'Fees & Receipts', icon: CreditCard },
+          { id: 'exams', label: 'Exams & Marks', icon: Award },
+        ].map((q) => {
+          const Icon = q.icon;
+          return (
+            <button
+              key={q.id}
+              type="button"
+              onClick={() => setActiveTab(q.id)}
+              className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-3.5 py-2.5 text-xs font-semibold hover:border-[#17b88b] dark:border-white/10 dark:bg-[#202124] cursor-pointer"
+            >
+              <Icon className="h-4 w-4 text-[#17b88b] shrink-0" />
+              <span className="truncate">{q.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
       {/* Intelligence & Hotspots Strip */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <ThemeCard className="lg:col-span-7">
@@ -210,7 +239,7 @@ const AdminStats = ({ setActiveTab }) => {
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-display text-base font-bold flex items-center gap-2">
                 <Flame className="h-4 w-4 text-amber-500" />
-                Frequently Reported Issues
+                Frequently Reported Issues ({stats.openFeedback} open)
               </h3>
               <button
                 type="button"
@@ -244,11 +273,11 @@ const AdminStats = ({ setActiveTab }) => {
           <div className="mt-5 grid grid-cols-2 gap-2.5 pt-4 border-t border-slate-200/70 dark:border-white/10">
             <button
               type="button"
-              onClick={() => setActiveTab('timetable')}
-              className="flex items-center justify-center gap-1.5 rounded-xl bg-[#17b88b]/12 py-2.5 text-xs font-semibold text-[#17b88b] hover:bg-[#17b88b]/20 cursor-pointer"
+              onClick={() => setActiveTab('feedback')}
+              className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-500/12 py-2.5 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 cursor-pointer"
             >
-              <Calendar className="h-3.5 w-3.5" />
-              Smart Timetable
+              <MessageSquareWarning className="h-3.5 w-3.5" />
+              Issue Desk
             </button>
             <button
               type="button"

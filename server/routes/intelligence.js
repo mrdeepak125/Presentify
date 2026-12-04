@@ -129,11 +129,16 @@ router.get('/risk-radar', auth, async (req, res) => {
       studentQuery.class = className;
     }
 
-    const [students, allAttendance, allHomeworks, allResults] = await Promise.all([
-      User.find(studentQuery).select('name email class profile.uniqueId profile.photo semester department'),
-      Attendance.find(),
-      Homework.find(),
-      ExamResult.find()
+    const students = await User.find(studentQuery)
+      .select('name email class profile.uniqueId profile.photo semester department')
+      .lean();
+    const studentIds = students.map((s) => s._id);
+    const studentClasses = [...new Set(students.map((s) => s.class).filter(Boolean))];
+
+    const [allAttendance, allHomeworks, allResults] = await Promise.all([
+      Attendance.find({ student: { $in: studentIds } }).lean(),
+      studentClasses.length ? Homework.find({ class: { $in: studentClasses } }).lean() : Promise.resolve([]),
+      ExamResult.find({ student: { $in: studentIds } }).lean()
     ]);
 
     const now = new Date();
@@ -253,9 +258,18 @@ router.post('/smart-timetable/generate', auth, auth.requireRole('admin'), async 
       return res.status(400).json({ message: 'Class name and at least one subject assignment are required' });
     }
 
-    // Fetch existing timetables for OTHER classes to avoid cross-section faculty & room conflicts
-    const existingTimetables = await Timetable.find({ class: { $ne: className.trim() } })
-      .populate('days.periods.teacher', 'name');
+    // Fetch latest timetable per OTHER class to avoid cross-section faculty & room conflicts
+    const allOtherTimetables = await Timetable.find({ class: { $ne: className.trim() } })
+      .populate('days.periods.teacher', 'name')
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const latestOtherMap = new Map();
+    allOtherTimetables.forEach((tt) => {
+      const key = (tt.class || '').trim().toLowerCase();
+      if (!latestOtherMap.has(key)) latestOtherMap.set(key, tt);
+    });
+    const existingTimetables = Array.from(latestOtherMap.values());
 
     const busyTeachers = {}; // key: `${day}|${startTime}-${endTime}` -> Set(teacherId)
     const busyRooms = {};    // key: `${day}|${startTime}-${endTime}` -> Set(room)
@@ -431,10 +445,13 @@ router.get('/explainable-alerts', auth, async (req, res) => {
       studentQuery.class = req.query.class;
     }
 
-    const [students, allAttendance] = await Promise.all([
-      User.find(studentQuery).select('name email class profile.uniqueId profile.photo'),
-      Attendance.find().sort({ date: -1 })
-    ]);
+    const students = await User.find(studentQuery)
+      .select('name email class profile.uniqueId profile.photo')
+      .lean();
+    const studentIds = students.map((s) => s._id);
+    const allAttendance = await Attendance.find({ student: { $in: studentIds } })
+      .sort({ date: -1 })
+      .lean();
 
     const alerts = students.map((student) => {
       const records = allAttendance.filter((a) => a.student.toString() === student._id.toString());

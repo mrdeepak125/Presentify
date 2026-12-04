@@ -53,6 +53,25 @@ const feeRecordSchema = new mongoose.Schema({
     type: Number,
     default: 1
   },
+  baseAmount: {
+    type: Number,
+    default: null
+  },
+  discount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
+  discountReason: {
+    type: String,
+    default: '',
+    trim: true
+  },
+  fineAmount: {
+    type: Number,
+    default: 0,
+    min: 0
+  },
   totalAmount: {
     type: Number,
     required: true

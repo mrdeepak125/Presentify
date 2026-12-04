@@ -165,6 +165,17 @@ async function connectDB({ uri = process.env.MONGODB_URI, autoSeed = true } = {}
     }
 
     lastDbError = null;
+    // Migrate legacy attendance unique index (student_1_date_1_subject_1 -> includes periodNumber)
+    try {
+      const attCol = mongoose.connection.db.collection('attendances');
+      const indexes = await attCol.indexes();
+      if (indexes.some((ix) => ix.name === 'student_1_date_1_subject_1')) {
+        await attCol.dropIndex('student_1_date_1_subject_1');
+        console.log('Migrated legacy attendance unique index to period-aware index');
+      }
+    } catch {
+      // Collection may not exist yet on fresh DB
+    }
     if (autoSeed) {
       await seedIfEmpty();
     }

@@ -1,24 +1,83 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const Homework = require('../models/Homework');
 const User = require('../models/User');
 const auth = require('../middleware/auth');
+const { buildClassRegex } = require('../utils/feeSync');
+const cloudinary = require('cloudinary').v2;
+const streamifier = require('streamifier');
 const dotenv = require('dotenv');
 dotenv.config();
 
 const router = express.Router();
 
-// Teacher: Assign homework
-router.post('/', auth, async (req, res) => {
+const uploadHomeworkFile = async (fileObj) => {
+  if (!fileObj) return { fileUrl: '', fileName: '', fileType: '' };
+  const cleanName = path.basename(fileObj.name || 'submission.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
+
+  if (
+    process.env.CLOUDINARY_CLOUD_NAME &&
+    process.env.CLOUDINARY_API_KEY &&
+    process.env.CLOUDINARY_API_SECRET
+  ) {
+    for (const rType of ['auto', 'raw']) {
+      try {
+        const uploaded = await new Promise((resolve, reject) => {
+          const stream = cloudinary.uploader.upload_stream(
+            {
+              folder: 'presentify-homework',
+              resource_type: rType,
+              public_id: `hw_${Date.now()}_${cleanName}`
+            },
+            (err, result) => {
+              if (err) reject(err);
+              else resolve(result);
+            }
+          );
+          streamifier.createReadStream(fileObj.data).pipe(stream);
+        });
+        if (uploaded?.secure_url) {
+          return {
+            fileUrl: uploaded.secure_url,
+            fileName: fileObj.name || cleanName,
+            fileType: fileObj.mimetype || ''
+          };
+        }
+      } catch (err) {
+        console.warn(`Homework Cloudinary (${rType}) warning:`, err.message);
+      }
+    }
+  }
+
+  const baseUploads = process.env.VERCEL ? '/tmp/uploads' : path.join(__dirname, '..', 'uploads');
+  const dir = path.join(baseUploads, 'homework');
+  fs.mkdirSync(dir, { recursive: true });
+  const storedName = `${Date.now()}_${cleanName}`;
+  fs.writeFileSync(path.join(dir, storedName), fileObj.data);
+  return {
+    fileUrl: `/uploads/homework/${storedName}`,
+    fileName: fileObj.name || cleanName,
+    fileType: fileObj.mimetype || ''
+  };
+};
+
+// Teacher / Admin: Assign homework
+router.post('/', auth, auth.requireRole('teacher', 'admin'), async (req, res) => {
   try {
     const { title, description, dueDate, class: className, subject } = req.body;
     const assignedBy = req.userId;
 
+    if (!title || !description || !dueDate || !className) {
+      return res.status(400).json({ message: 'Title, class, due date, and instructions are required' });
+    }
+
     const newHomework = new Homework({
-      title,
-      description,
-      subject: subject || 'General',
+      title: title.trim(),
+      description: description.trim(),
+      subject: (subject || 'General').trim(),
       dueDate: new Date(dueDate),
-      class: className,
+      class: className.trim(),
       assignedBy
     });
 
@@ -33,9 +92,11 @@ router.post('/', auth, async (req, res) => {
 // Teacher: Get all homeworks assigned by them
 router.get('/teacher', auth, async (req, res) => {
   try {
-    const homeworks = await Homework.find({ assignedBy: req.userId })
-      .populate('submissions.student', 'name profile.uniqueId')
-      .sort({ createdAt: -1 });
+    const query = req.userRole === 'admin' ? {} : { assignedBy: req.userId };
+    const homeworks = await Homework.find(query)
+      .populate('submissions.student', 'name email profile.uniqueId')
+      .sort({ createdAt: -1 })
+      .lean();
 
     res.json(homeworks);
   } catch (error) {
@@ -47,22 +108,25 @@ router.get('/teacher', auth, async (req, res) => {
 // Student: Get all homeworks for their class
 router.get('/student', auth, async (req, res) => {
   try {
-    const student = await User.findById(req.userId);
+    const student = await User.findById(req.userId).lean();
     if (!student) {
       return res.status(404).json({ message: 'Student not found' });
     }
 
-    const homeworks = await Homework.find({ class: req.query.class || student.class })
+    const targetClass = req.query.class || student.class;
+    if (!targetClass) return res.json([]);
+
+    const homeworks = await Homework.find({ class: buildClassRegex(targetClass) })
       .populate('assignedBy', 'name')
-      .sort({ dueDate: 1 });
+      .sort({ dueDate: 1 })
+      .lean();
 
     const enriched = homeworks.map((hw) => {
-      const obj = hw.toObject();
-      const mySub = (obj.submissions || []).find(
+      const mySub = (hw.submissions || []).find(
         (s) => s.student.toString() === req.userId
       );
       return {
-        ...obj,
+        ...hw,
         isSubmitted: Boolean(mySub),
         mySubmission: mySub || null
       };
@@ -75,26 +139,44 @@ router.get('/student', auth, async (req, res) => {
   }
 });
 
-// Student: Submit / complete homework
+// Student: Submit / complete homework (supports PDF/Document/Image file upload + Drive link + Notes)
 router.post('/:id/submit', auth, auth.requireRole('student'), async (req, res) => {
   try {
-    const { notes } = req.body;
+    const { notes = '', driveLink = '' } = req.body || {};
     const hw = await Homework.findById(req.params.id);
     if (!hw) {
       return res.status(404).json({ message: 'Homework not found' });
+    }
+
+    let uploaded = { fileUrl: '', fileName: '', fileType: '' };
+    if (req.files?.file) {
+      if (req.files.file.size > 10 * 1024 * 1024) {
+        return res.status(400).json({ message: 'File must be smaller than 10MB' });
+      }
+      uploaded = await uploadHomeworkFile(req.files.file);
     }
 
     const existingIdx = (hw.submissions || []).findIndex(
       (s) => s.student.toString() === req.userId
     );
     if (existingIdx >= 0) {
-      hw.submissions[existingIdx].notes = notes || hw.submissions[existingIdx].notes;
+      if (notes) hw.submissions[existingIdx].notes = String(notes).trim();
+      if (driveLink) hw.submissions[existingIdx].driveLink = String(driveLink).trim();
+      if (uploaded.fileUrl) {
+        hw.submissions[existingIdx].fileUrl = uploaded.fileUrl;
+        hw.submissions[existingIdx].fileName = uploaded.fileName;
+        hw.submissions[existingIdx].fileType = uploaded.fileType;
+      }
       hw.submissions[existingIdx].submittedAt = new Date();
     } else {
       hw.submissions.push({
         student: req.userId,
         status: 'submitted',
-        notes: notes || '',
+        notes: String(notes || '').trim(),
+        driveLink: String(driveLink || '').trim(),
+        fileUrl: uploaded.fileUrl,
+        fileName: uploaded.fileName,
+        fileType: uploaded.fileType,
         submittedAt: new Date()
       });
     }
@@ -102,7 +184,35 @@ router.post('/:id/submit', auth, auth.requireRole('student'), async (req, res) =
     await hw.save();
     res.json({ message: 'Homework submitted successfully', homework: hw });
   } catch (error) {
-    console.error(error);
+    console.error('Homework submit error:', error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Teacher / Admin: Grade a student's homework submission
+router.patch('/:id/submissions/:studentId/grade', auth, auth.requireRole('teacher', 'admin'), async (req, res) => {
+  try {
+    const { score, feedback = '' } = req.body || {};
+    const hw = await Homework.findById(req.params.id);
+    if (!hw) {
+      return res.status(404).json({ message: 'Homework not found' });
+    }
+
+    const sub = (hw.submissions || []).find(
+      (s) => s.student.toString() === req.params.studentId
+    );
+    if (!sub) {
+      return res.status(404).json({ message: 'Student submission not found' });
+    }
+
+    sub.status = 'graded';
+    if (score !== undefined && score !== '') sub.score = Number(score);
+    sub.feedback = String(feedback || '').trim();
+
+    await hw.save();
+    res.json({ message: 'Submission graded successfully', homework: hw });
+  } catch (error) {
+    console.error('Error grading homework:', error);
     res.status(500).json({ message: 'Server error' });
   }
 });
