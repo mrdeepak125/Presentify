@@ -399,8 +399,10 @@ async function testAndSaveObserverCredentials({ email, appPassword }) {
     host: process.env.IMAP_HOST || 'imap.gmail.com',
     port: Number(process.env.IMAP_PORT || 993),
     secure: true,
+    disableAutoIdle: true,
     connectionTimeout: 10000,
     greetingTimeout: 10000,
+    socketTimeout: 25000,
     auth: { user: cleanUser, pass: cleanPass },
     logger: false,
   });
@@ -430,7 +432,10 @@ async function testAndSaveObserverCredentials({ email, appPassword }) {
   return { observerStatus: getObserverStatus(), syncResult };
 }
 
-async function syncGmailInboxOnce() {
+const PAYMENT_HEADER_HINT_REGEX =
+  /fam|kotak|hdfc|sbi|icici|axis|paytm|gpay|google|phonepe|bhim|upi|bank|alert|transaction|payment|credit|paid|received|rs\.|inr|₹|transfer|razorpay|famapp|fampay|idfc|indusind|canara|pnb|union|federal|cred|yes|rbl|amazon|jupiter|fi\.money|onecard/i;
+
+async function syncGmailInboxOnce({ manual = false } = {}) {
   const creds = getObserverCredentials();
   if (!creds.user || !creds.pass) {
     return { skipped: true, reason: 'EMAIL_CREDENTIALS_MISSING' };
@@ -438,13 +443,29 @@ async function syncGmailInboxOnce() {
   if (inFlightSync) return inFlightSync;
 
   inFlightSync = (async () => {
+    let minCandidateDate = new Date(Date.now() - 8 * 60 * 60 * 1000);
+    if (!manual) {
+      const oldestActive = await PaymentRequest.findOne({
+        status: { $in: ['awaiting_payment', 'pending_verification'] },
+      })
+        .sort({ createdAt: 1 })
+        .select('createdAt')
+        .lean();
+
+      if (!oldestActive) {
+        return { skipped: true, reason: 'NO_ACTIVE_SESSION', processed: 0, approvedNow: 0 };
+      }
+      minCandidateDate = new Date(new Date(oldestActive.createdAt).getTime() - 120 * 1000);
+    }
+
     const client = new ImapFlow({
       host: process.env.IMAP_HOST || 'imap.gmail.com',
       port: Number(process.env.IMAP_PORT || 993),
       secure: true,
+      disableAutoIdle: true,
       connectionTimeout: 10000,
       greetingTimeout: 10000,
-      socketTimeout: 15000,
+      socketTimeout: 25000,
       auth: {
         user: creds.user,
         pass: creds.pass,
@@ -458,14 +479,14 @@ async function syncGmailInboxOnce() {
 
     let processed = 0;
     let approvedNow = 0;
+    const downloadedMessages = [];
 
     try {
       await client.connect();
       const lock = await client.getMailboxLock('INBOX');
       try {
-        const since = new Date(Date.now() - 12 * 60 * 60 * 1000);
-        const rawUids = await client.search({ since }, { uid: true });
-        const recentUids = [...rawUids].sort((a, b) => a - b).slice(-35);
+        const rawUids = await client.search({ since: minCandidateDate }, { uid: true });
+        const recentUids = [...rawUids].sort((a, b) => a - b).slice(-12);
 
         if (recentUids.length > 0) {
           const acctFingerprints = recentUids.map((u) => `GMAIL:${creds.user.toLowerCase()}:${u}`);
@@ -480,50 +501,59 @@ async function syncGmailInboxOnce() {
           );
 
           if (unseenUids.length > 0) {
-            for await (const msg of client.fetch(unseenUids, { uid: true, envelope: true, source: true }, { uid: true })) {
-              const fromAddr = msg.envelope?.from?.[0]?.address || '';
-              const quickSubj = msg.envelope?.subject || '';
-              if (/presentify\s+(?:upi\s+verification|pay\s+gateway|fee\s+desk|auto-pay\s+ledger)|verify\s+upi\s+payment|auto-approved|delivery\s+status\s+notification/i.test(`${fromAddr} ${quickSubj}`)) {
-                scannedNonPaymentUids.add(`${creds.user}:${msg.uid}`);
-                continue;
-              }
+            // Phase 1: Lightweight envelope header check (avoids downloading pre-QR or non-payment attachments)
+            const candidateUids = [];
+            for await (const meta of client.fetch(unseenUids, { uid: true, envelope: true, size: true }, { uid: true })) {
+              const fromAddr = meta.envelope?.from?.[0]?.address || '';
+              const fromName = meta.envelope?.from?.[0]?.name || '';
+              const quickSubj = meta.envelope?.subject || '';
+              const msgSize = Number(meta.size || 0);
+              const envDate = meta.envelope?.date ? new Date(meta.envelope.date) : null;
 
-              const parsed = await simpleParser(msg.source);
-              const from = parsed.from?.text || fromAddr;
-              const subject = parsed.subject || quickSubj;
-              const rawText = (
-                parsed.text ||
-                (parsed.html ? parsed.html.replace(/<[^>]+>/g, ' ') : '')
-              )
-                .replace(/\s+/g, ' ')
-                .trim();
-
-              const obsData = parsePaymentEmail({
-                uid: msg.uid,
-                accountEmail: creds.user,
-                from,
-                subject,
-                text: rawText,
-                date: parsed.date || msg.envelope?.date,
-                merchantUpiId: MERCHANT_UPI_ID,
-              });
-
-              if (!obsData) {
+              if (
+                msgSize > 524288 ||
+                /presentify\s+(?:upi\s+verification|pay\s+gateway|fee\s+desk|auto-pay\s+ledger)|verify\s+upi\s+payment|auto-approved|delivery\s+status\s+notification|mailer-daemon/i.test(
+                  `${fromAddr} ${quickSubj}`
+                )
+              ) {
                 if (scannedNonPaymentUids.size > 500) scannedNonPaymentUids.clear();
-                scannedNonPaymentUids.add(`${creds.user}:${msg.uid}`);
+                scannedNonPaymentUids.add(`${creds.user}:${meta.uid}`);
                 continue;
               }
 
-              processed += 1;
-              observerState.observedCount += 1;
+              if (!manual && envDate && envDate < minCandidateDate) {
+                if (scannedNonPaymentUids.size > 500) scannedNonPaymentUids.clear();
+                scannedNonPaymentUids.add(`${creds.user}:${meta.uid}`);
+                continue;
+              }
 
-              const res = await recordAndReconcileObservation(obsData);
-              if (res.attributed) {
-                approvedNow += 1;
-                observerState.autoApprovedCount += 1;
-                console.log(
-                  `[YouPI Auto-Approve] ₹${obsData.amount} (UTR: ${obsData.utr || 'N/A'}) -> Approved ${res.paymentRequest?._id}`
-                );
+              const headerText = `${fromAddr} ${fromName} ${quickSubj}`;
+              const looksLikePayment = PAYMENT_HEADER_HINT_REGEX.test(headerText);
+              candidateUids.push({ uid: meta.uid, looksLikePayment });
+            }
+
+            // Phase 2: Fetch MIME bodies for matching candidates (plus newest 3 on manual scan) before logout
+            let selected = candidateUids.filter((c) => c.looksLikePayment).map((c) => c.uid);
+            if (manual) {
+              const newestThree = candidateUids.slice(-3).map((c) => c.uid);
+              selected = [...new Set([...selected, ...newestThree])];
+            } else if (selected.length === 0) {
+              // On live checkout poll, still check newest 2 recent post-QR emails even if bank header is unusual
+              selected = candidateUids.slice(-2).map((c) => c.uid);
+            }
+
+            const batchUids = selected.slice(-8);
+            if (batchUids.length > 0) {
+              for await (const msg of client.fetch(
+                batchUids,
+                { uid: true, envelope: true, source: { start: 0, maxLength: 131072 } },
+                { uid: true }
+              )) {
+                downloadedMessages.push({
+                  uid: msg.uid,
+                  envelope: msg.envelope,
+                  source: msg.source,
+                });
               }
             }
           }
@@ -532,6 +562,49 @@ async function syncGmailInboxOnce() {
         lock.release();
       }
       await client.logout().catch(() => {});
+
+      for (const msg of downloadedMessages) {
+        const fromAddr = msg.envelope?.from?.[0]?.address || '';
+        const quickSubj = msg.envelope?.subject || '';
+        const parsed = await simpleParser(msg.source);
+        const from = parsed.from?.text || fromAddr;
+        const subject = parsed.subject || quickSubj;
+        const rawText = (
+          parsed.text ||
+          (parsed.html ? parsed.html.replace(/<[^>]+>/g, ' ') : '')
+        )
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        const obsData = parsePaymentEmail({
+          uid: msg.uid,
+          accountEmail: creds.user,
+          from,
+          subject,
+          text: rawText,
+          date: parsed.date || msg.envelope?.date,
+          merchantUpiId: MERCHANT_UPI_ID,
+        });
+
+        if (!obsData) {
+          if (scannedNonPaymentUids.size > 500) scannedNonPaymentUids.clear();
+          scannedNonPaymentUids.add(`${creds.user}:${msg.uid}`);
+          continue;
+        }
+
+        processed += 1;
+        observerState.observedCount += 1;
+
+        const res = await recordAndReconcileObservation(obsData);
+        if (res.attributed) {
+          approvedNow += 1;
+          observerState.autoApprovedCount += 1;
+          console.log(
+            `[YouPI Auto-Approve] ₹${obsData.amount} (UTR: ${obsData.utr || 'N/A'}) -> Approved ${res.paymentRequest?._id}`
+          );
+        }
+      }
+
       observerState.lastPollAt = new Date();
       observerState.lastError = '';
       return { processed, approvedNow };

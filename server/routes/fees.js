@@ -34,6 +34,21 @@ const router = express.Router();
 
 let lastGlobalSyncAt = 0;
 
+const resolveBaseClientUrl = (req, clientOrigin = '') => {
+  const explicitOrigin = String(clientOrigin || '').trim();
+  if (/^https?:\/\//i.test(explicitOrigin)) {
+    return explicitOrigin.replace(/\/+$/, '');
+  }
+  const reqOrigin = String(req.get('origin') || '').trim();
+  if (/^https?:\/\//i.test(reqOrigin)) {
+    return reqOrigin.replace(/\/+$/, '');
+  }
+  const forwardedProto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim();
+  const proto = forwardedProto || (process.env.VERCEL ? 'https' : req.protocol || 'http');
+  const host = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+  return `${proto}://${host}`.replace(/\/+$/, '');
+};
+
 const buildUpiIntentUrl = (amount, title, orderRef) =>
   `upi://pay?pa=${MERCHANT_UPI_ID}&pn=${encodeURIComponent('Presentify Campus')}&am=${Number(amount).toFixed(2)}&cu=INR&tr=${encodeURIComponent(orderRef)}&tn=${encodeURIComponent(`${title || 'Campus Fee'} (${orderRef})`)}`;
 
@@ -328,7 +343,7 @@ router.get('/observer-status', auth, (req, res) => {
 
 router.post('/sync-gmail', auth, auth.requireRole('admin'), async (req, res) => {
   try {
-    const syncResult = await syncGmailInboxOnce();
+    const syncResult = await syncGmailInboxOnce({ manual: true });
     res.json({ message: 'Gmail inbox scanned', syncResult, observerStatus: getObserverStatus() });
   } catch (error) {
     res.status(500).json({ message: 'Failed to scan Gmail inbox' });
@@ -467,7 +482,7 @@ router.post('/upi-session', auth, auth.requireRole('student'), async (req, res) 
       approvalToken
     });
 
-    const baseClient = String(clientOrigin || req.get('origin') || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+    const baseClient = resolveBaseClientUrl(req, clientOrigin);
     const shareUrl = `${baseClient}/pay/${orderRef}`;
     const upiIntentUrl = buildUpiIntentUrl(payableAmount, resolvedTitle, orderRef);
 
@@ -510,7 +525,7 @@ router.post('/upi-requests/:id/notify-payer', auth, auth.requireRole('student'),
     if (payerEmail !== undefined) pr.payerEmail = String(payerEmail || '').trim().toLowerCase();
     await pr.save();
 
-    const baseClient = String(clientOrigin || req.get('origin') || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+    const baseClient = resolveBaseClientUrl(req, clientOrigin);
     const shareUrl = `${baseClient}/pay/${pr.orderRef}`;
     const upiIntentUrl = buildUpiIntentUrl(pr.amount, pr.title, pr.orderRef);
 

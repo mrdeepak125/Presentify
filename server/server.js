@@ -11,6 +11,7 @@ const { connectDB, ensureDatabaseReady, getDbStatus } = require('./config/db');
 const { startGmailObserver } = require('./services/youpiEmailObserver');
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 
 // CORS configuration supporting Vite dev server, Vercel frontend, and Authorization headers
