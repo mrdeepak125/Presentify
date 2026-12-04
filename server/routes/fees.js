@@ -52,6 +52,20 @@ const resolveBaseClientUrl = (req, clientOrigin = '') => {
 const buildUpiIntentUrl = (amount, title, orderRef) =>
   `upi://pay?pa=${MERCHANT_UPI_ID}&pn=${encodeURIComponent('Presentify Campus')}&am=${Number(amount).toFixed(2)}&cu=INR&tr=${encodeURIComponent(orderRef)}&tn=${encodeURIComponent(`${title || 'Campus Fee'} (${orderRef})`)}`;
 
+const PUBLIC_GATEWAY_LABEL = 'Presentify Official UPI';
+
+const sanitizePaymentRequest = (pr, { includeIntent = false } = {}) => {
+  if (!pr) return null;
+  const obj = typeof pr.toObject === 'function' ? pr.toObject() : { ...pr };
+  return {
+    ...obj,
+    upiId: PUBLIC_GATEWAY_LABEL,
+    ...(includeIntent && obj.orderRef
+      ? { upiIntentUrl: buildUpiIntentUrl(obj.amount, obj.title, obj.orderRef) }
+      : {}),
+  };
+};
+
 // Prevent concurrent students paying identical amounts from colliding in Gmail inbox matching
 const allocateUniquePayableAmount = async (requestedAmount) => {
   const basePaise = Math.round(Number(requestedAmount) * 100);
@@ -124,7 +138,7 @@ router.get('/', auth, async (req, res) => {
       .sort({ semester: 1, dueDate: 1 })
       .lean();
 
-    res.json({ ...formatFeeRecordsWithSummary(records), upiId: MERCHANT_UPI_ID });
+    res.json({ ...formatFeeRecordsWithSummary(records), upiId: PUBLIC_GATEWAY_LABEL });
   } catch (error) {
     console.error('Error fetching fee overview:', error);
     res.status(500).json({ message: 'Server error' });
@@ -258,8 +272,8 @@ router.get('/records', auth, auth.requireRole('admin'), async (req, res) => {
 
     res.json({
       ...formatted,
-      upiId: MERCHANT_UPI_ID,
-      upiRequests,
+      upiId: PUBLIC_GATEWAY_LABEL,
+      upiRequests: upiRequests.map((r) => sanitizePaymentRequest(r)),
       recentObservations,
       observerStatus: getObserverStatus()
     });
@@ -326,8 +340,8 @@ router.get('/my', auth, auth.requireRole('student'), async (req, res) => {
 
     res.json({
       ...formatFeeRecordsWithSummary(records),
-      upiId: MERCHANT_UPI_ID,
-      upiRequests,
+      upiId: PUBLIC_GATEWAY_LABEL,
+      upiRequests: upiRequests.map((r) => sanitizePaymentRequest(r)),
       observerStatus: getObserverStatus()
     });
   } catch (error) {
@@ -356,7 +370,7 @@ router.post('/observer-config', auth, auth.requireRole('admin'), async (req, res
     const { email, appPassword } = req.body || {};
     const result = await testAndSaveObserverCredentials({ email, appPassword });
     res.json({
-      message: `Connected ${result.observerStatus.activeObserverEmail} via Gmail IMAP!`,
+      message: 'Auto-verification mailbox connected!',
       ...result
     });
   } catch (error) {
@@ -497,8 +511,8 @@ router.post('/upi-session', auth, auth.requireRole('student'), async (req, res) 
       message: adjusted
         ? `Concurrent session detected — pay exact ₹${payableAmount.toFixed(2)} for unique instant match!`
         : 'Live UPI auto-verify session started! Scan or share payment link.',
-      paymentRequest: paymentReq,
-      upiId: MERCHANT_UPI_ID,
+      paymentRequest: sanitizePaymentRequest(paymentReq, { includeIntent: true }),
+      upiId: PUBLIC_GATEWAY_LABEL,
       upiIntentUrl,
       shareUrl,
       adjustedForCollision: adjusted,
@@ -545,7 +559,7 @@ router.post('/upi-requests/:id/notify-payer', auth, auth.requireRole('student'),
       message: emailed
         ? `Payment request email & UPI link sent to ${pr.payerEmail}!`
         : 'Payer UPI attribution & shareable payment link updated!',
-      paymentRequest: pr,
+      paymentRequest: sanitizePaymentRequest(pr, { includeIntent: true }),
       shareUrl,
       emailed,
     });
@@ -583,7 +597,7 @@ router.get('/pay-link/:orderRef', async (req, res) => {
       title: pr.title,
       amount: pr.amount,
       requestedAmount: pr.requestedAmount || pr.amount,
-      upiId: pr.upiId,
+      upiId: PUBLIC_GATEWAY_LABEL,
       upiIntentUrl: buildUpiIntentUrl(pr.amount, pr.title, pr.orderRef),
       status: pr.status,
       expiresAt: pr.expiresAt,
@@ -616,7 +630,7 @@ router.post('/pay-link/:orderRef/check', async (req, res) => {
       title: pr.title,
       amount: pr.amount,
       requestedAmount: pr.requestedAmount || pr.amount,
-      upiId: pr.upiId,
+      upiId: PUBLIC_GATEWAY_LABEL,
       upiIntentUrl: buildUpiIntentUrl(pr.amount, pr.title, pr.orderRef),
       status: pr.status,
       expiresAt: pr.expiresAt,
@@ -641,7 +655,11 @@ router.post('/upi-requests/:id/check-email', auth, async (req, res) => {
     if (req.userRole === 'student' && pr.student.toString() !== req.userId) {
       return res.status(403).json({ message: 'Forbidden' });
     }
-    res.json({ paymentRequest: pr, syncResult, observerStatus: getObserverStatus() });
+    res.json({
+      paymentRequest: sanitizePaymentRequest(pr, { includeIntent: true }),
+      syncResult,
+      observerStatus: getObserverStatus()
+    });
   } catch (error) {
     console.error('Error checking email for UPI request:', error);
     res.status(500).json({ message: 'Server error' });
@@ -766,10 +784,10 @@ router.post('/upi-submit', auth, auth.requireRole('student'), async (req, res) =
 
     res.status(201).json({
       message: `Auto-verified via Gmail Inbox! Official Receipt ${autoMatch.receipt?.receiptNo} generated.`,
-      paymentRequest: autoMatch.paymentReq,
+      paymentRequest: sanitizePaymentRequest(autoMatch.paymentReq),
       receipt: autoMatch.receipt,
       autoApproved: true,
-      upiId: MERCHANT_UPI_ID
+      upiId: PUBLIC_GATEWAY_LABEL
     });
   } catch (error) {
     console.error('Error submitting UPI payment:', error);
@@ -796,7 +814,7 @@ router.get('/upi-requests/:id/status', auth, async (req, res) => {
         syncGmailInboxOnce().catch(() => {});
       }
     }
-    res.json(pr);
+    res.json(sanitizePaymentRequest(pr, { includeIntent: true }));
   } catch (error) {
     res.status(500).json({ message: 'Server error' });
   }

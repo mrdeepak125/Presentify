@@ -113,7 +113,7 @@ const dispatchPayerRequestEmail = async ({
             </p>
             <table style="width: 100%; border-collapse: collapse; margin: 14px 0;">
               <tr><td style="padding: 6px 0; color: #64748b;">Purpose</td><td style="padding: 6px 0; font-weight: 700;">${paymentReq.title}</td></tr>
-              <tr><td style="padding: 6px 0; color: #64748b;">Official UPI ID</td><td style="padding: 6px 0; font-family: monospace; font-weight: 700;">${paymentReq.upiId}</td></tr>
+              <tr><td style="padding: 6px 0; color: #64748b;">Gateway</td><td style="padding: 6px 0; font-weight: 700;">Presentify Official UPI</td></tr>
               <tr><td style="padding: 6px 0; color: #64748b;">Reference Code</td><td style="padding: 6px 0; font-family: monospace;">${paymentReq.orderRef}</td></tr>
               <tr><td style="padding: 6px 0; color: #64748b;">Exact Amount</td><td style="padding: 6px 0; font-size: 18px; font-weight: 800; color: #17b88b;">₹${Number(paymentReq.amount).toLocaleString('en-IN')}</td></tr>
             </table>
@@ -195,8 +195,8 @@ async function approveAndApplyPaymentRequest(
     paidAt: new Date(),
     recordedBy: reviewerId || paymentReq.student,
     note: paymentReq.paymentType === 'advance'
-      ? `Advance Fee via UPI (${paymentReq.upiId})${paymentReq.note ? ' - ' + paymentReq.note : ''}`
-      : `UPI Verified (${paymentReq.upiId})${paymentReq.note ? ' - ' + paymentReq.note : ''}`,
+      ? `Advance Fee via UPI (Presentify Official UPI)${paymentReq.note ? ' - ' + paymentReq.note : ''}`
+      : `UPI Verified (Presentify Official UPI)${paymentReq.note ? ' - ' + paymentReq.note : ''}`,
   };
 
   let feeRecord = null;
@@ -223,7 +223,7 @@ async function approveAndApplyPaymentRequest(
       tuitionFee: ledgerCredit,
       totalAmount: ledgerCredit,
       dueDate: new Date(),
-      description: `Auto-verified advance UPI deposit via ${paymentReq.upiId}`,
+      description: 'Auto-verified advance UPI deposit via Presentify Official UPI',
       createdBy: reviewerId || paymentReq.student,
     });
 

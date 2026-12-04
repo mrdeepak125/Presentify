@@ -8,7 +8,6 @@ import {
   CreditCard,
   Download,
   ExternalLink,
-  MailCheck,
   Plus,
   Printer,
   QrCode,
@@ -46,7 +45,6 @@ const FeeManagement = ({ userType }) => {
   const [records, setRecords] = useState([]);
   const [classes, setClasses] = useState([]);
   const [summary, setSummary] = useState({});
-  const [upiId, setUpiId] = useState('9602234812@fam');
   const [upiRequests, setUpiRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
@@ -66,9 +64,6 @@ const FeeManagement = ({ userType }) => {
   const [recentObservations, setRecentObservations] = useState([]);
   const [observerStatus, setObserverStatus] = useState({ enabled: true, running: true });
   const [countdownSec, setCountdownSec] = useState(900);
-  const [showGmailConfig, setShowGmailConfig] = useState(false);
-  const [gmailConfig, setGmailConfig] = useState({ email: 'devendrasinghadiya@gmail.com', appPassword: '' });
-  const [savingGmail, setSavingGmail] = useState(false);
   const [notifyingPayer, setNotifyingPayer] = useState(false);
   const [reviewingClaimId, setReviewingClaimId] = useState(null);
   const [claimRemarks, setClaimRemarks] = useState({});
@@ -141,7 +136,6 @@ const FeeManagement = ({ userType }) => {
         setStructures(stRes.data || []);
         setRecords(recRes.data?.records || []);
         setSummary(recRes.data?.summary || {});
-        if (recRes.data?.upiId) setUpiId(recRes.data.upiId);
         if (recRes.data?.observerStatus) setObserverStatus(recRes.data.observerStatus);
         setUpiRequests(recRes.data?.upiRequests || []);
         setRecentObservations(recRes.data?.recentObservations || []);
@@ -149,7 +143,6 @@ const FeeManagement = ({ userType }) => {
         const res = await api.get('/fees/my');
         setRecords(res.data?.records || []);
         setSummary(res.data?.summary || {});
-        if (res.data?.upiId) setUpiId(res.data.upiId);
         if (res.data?.observerStatus) setObserverStatus(res.data.observerStatus);
         setUpiRequests(res.data?.upiRequests || []);
       }
@@ -164,14 +157,8 @@ const FeeManagement = ({ userType }) => {
     loadData();
   }, [loadData]);
 
-  // Generate dynamic UPI QR strictly from the active backend YouPI session
-  const upiIntentUrl = activeClaim
-    ? `upi://pay?pa=${upiId}&pn=${encodeURIComponent('Presentify Campus')}&am=${Number(
-        activeClaim.amount || 0
-      ).toFixed(2)}&cu=INR&tr=${encodeURIComponent(activeClaim.orderRef || '')}&tn=${encodeURIComponent(
-        `${activeClaim.title || 'Campus Fee'} (${activeClaim.orderRef || ''})`
-      )}`
-    : '';
+  // Use backend-generated dynamic UPI intent URL strictly (never exposes raw merchant VPA in UI)
+  const upiIntentUrl = activeClaim?.upiIntentUrl || '';
 
   useEffect(() => {
     if (!upiIntentUrl) {
@@ -328,14 +315,14 @@ const FeeManagement = ({ userType }) => {
       if (updated) {
         setActiveClaim(updated);
         if (updated.status === 'approved') {
-          toast.success(`Payment verified from Gmail! Receipt ${updated.receiptNo || ''} ready.`);
+          toast.success(`Payment verified! Receipt ${updated.receiptNo || ''} ready.`);
           loadData();
         } else {
-          toast('Checked Gmail inbox — waiting for bank/UPI credit alert...', { icon: '📬' });
+          toast('Checked payment status — waiting for bank/UPI credit alert...', { icon: '📬' });
         }
       }
     } catch {
-      toast.error('Failed to check Gmail inbox');
+      toast.error('Failed to check payment status');
     } finally {
       setCheckingInbox(false);
     }
@@ -346,30 +333,13 @@ const FeeManagement = ({ userType }) => {
     try {
       const res = await api.post('/fees/sync-gmail');
       toast.success(
-        `Gmail scanned • ${res.data?.syncResult?.approvedNow || 0} auto-approved`
+        `Payments synced • ${res.data?.syncResult?.approvedNow || 0} auto-approved`
       );
       loadData();
     } catch {
-      toast.error('Failed to scan Gmail inbox');
+      toast.error('Failed to sync payment status');
     } finally {
       setSyncingAdminGmail(false);
-    }
-  };
-
-  const handleSaveGmailObserver = async (e) => {
-    e.preventDefault();
-    setSavingGmail(true);
-    try {
-      const res = await api.post('/fees/observer-config', gmailConfig);
-      toast.success(res.data?.message || 'Gmail IMAP connected!');
-      if (res.data?.observerStatus) setObserverStatus(res.data.observerStatus);
-      setGmailConfig((p) => ({ ...p, appPassword: '' }));
-      setShowGmailConfig(false);
-      loadData();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to authenticate Gmail');
-    } finally {
-      setSavingGmail(false);
     }
   };
 
@@ -387,11 +357,6 @@ const FeeManagement = ({ userType }) => {
     } finally {
       setReviewingClaimId(null);
     }
-  };
-
-  const copyUpi = () => {
-    navigator.clipboard?.writeText(upiId);
-    toast.success(`Copied UPI ID: ${upiId}`);
   };
 
   const createStructure = async (e) => {
@@ -535,24 +500,17 @@ const FeeManagement = ({ userType }) => {
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-3 py-2 text-xs font-semibold text-[#17b88b]">
               <Radio className="h-3.5 w-3.5 animate-pulse" />
-              YouPI Reader:{' '}
-              {observerStatus.activeObserverEmail || 'Live Gmail IMAP'}
+              Auto-Verify Gateway: {observerStatus.enabled ? 'Active' : 'Ready'}
             </span>
             {!isAdmin && (
-              <>
-                <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono-num font-semibold dark:border-white/10 dark:bg-[#202124]">
-                  <QrCode className="h-3.5 w-3.5 text-[#17b88b]" />
-                  {upiId}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => openUpiCheckout('advance', null)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#17b88b] px-4 py-2 text-xs font-semibold text-white hover:bg-[#149e77] cursor-pointer shadow-sm"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  Advance Fee Payment
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => openUpiCheckout('advance', null)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#17b88b] px-4 py-2 text-xs font-semibold text-white hover:bg-[#149e77] cursor-pointer shadow-sm"
+              >
+                <Sparkles className="h-4 w-4" />
+                Advance Fee Payment
+              </button>
             )}
 
             {isAdmin && records.length > 0 && (
@@ -623,31 +581,13 @@ const FeeManagement = ({ userType }) => {
             <div>
               <h3 className="font-display text-base font-bold flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 text-[#17b88b]" />
-                YouPI Auto-Verified UPI Transactions ({upiId})
+                Auto-Verified UPI Transactions
               </h3>
               <p className="text-xs text-slate-500">
-                Reading incoming payment alerts from{' '}
-                <strong className="font-mono-num">
-                  {observerStatus.activeObserverEmail || 'Gmail'}
-                </strong>
-                {observerStatus.needsAppPassword
-                  ? ` • App Password needed for ${observerStatus.targetObserverEmail}`
-                  : ''}
+                Real-time automated payment verification active for campus fee receipts
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowGmailConfig((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold hover:border-[#17b88b] dark:border-white/10 dark:bg-[#181818] cursor-pointer"
-              >
-                <MailCheck className="h-3.5 w-3.5 text-[#17b88b]" />
-                {showGmailConfig
-                  ? 'Hide Gmail Setup'
-                  : observerStatus.needsAppPassword
-                  ? `Connect ${observerStatus.targetObserverEmail}`
-                  : 'Gmail Setup'}
-              </button>
               <button
                 type="button"
                 disabled={syncingAdminGmail}
@@ -655,7 +595,7 @@ const FeeManagement = ({ userType }) => {
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#17b88b]/30 bg-[#17b88b]/10 px-3 py-1.5 text-xs font-semibold text-[#17b88b] hover:bg-[#17b88b]/20 cursor-pointer"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${syncingAdminGmail ? 'animate-spin' : ''}`} />
-                {syncingAdminGmail ? 'Scanning Gmail...' : 'Sync Gmail Inbox'}
+                {syncingAdminGmail ? 'Syncing...' : 'Refresh & Sync Payments'}
               </button>
               <StatusPill status="success">
                 {observerStatus.autoApprovedCount || 0} Auto-Approved
@@ -663,59 +603,10 @@ const FeeManagement = ({ userType }) => {
             </div>
           </div>
 
-          {(showGmailConfig || observerStatus.needsAppPassword) && (
-            <form
-              onSubmit={handleSaveGmailObserver}
-              className="rounded-xl border border-amber-500/30 bg-amber-500/8 p-4 space-y-3"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
-                <span className="font-bold text-amber-700 dark:text-amber-300">
-                  {observerStatus.needsAppPassword
-                    ? `Action Needed: Enter Google App Password for ${observerStatus.targetObserverEmail} to read your live payment emails`
-                    : 'Connect Dedicated Merchant Gmail Account (IMAP)'}
-                </span>
-                <a
-                  href="https://myaccount.google.com/apppasswords"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-[#17b88b] hover:underline"
-                >
-                  <ExternalLink className="h-3 w-3" />
-                  Create Google App Password
-                </a>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <input
-                  type="email"
-                  required
-                  value={gmailConfig.email}
-                  onChange={(e) => setGmailConfig({ ...gmailConfig, email: e.target.value })}
-                  placeholder="devendrasinghadiya@gmail.com"
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-white/10 dark:bg-[#181818]"
-                />
-                <input
-                  type="password"
-                  required
-                  value={gmailConfig.appPassword}
-                  onChange={(e) => setGmailConfig({ ...gmailConfig, appPassword: e.target.value })}
-                  placeholder="16-letter Google App Password"
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono-num dark:border-white/10 dark:bg-[#181818]"
-                />
-                <button
-                  type="submit"
-                  disabled={savingGmail}
-                  className="rounded-xl bg-[#17b88b] px-4 py-2 text-xs font-semibold text-white hover:bg-[#149e77] disabled:opacity-50 cursor-pointer"
-                >
-                  {savingGmail ? 'Verifying IMAP...' : 'Verify & Connect Gmail'}
-                </button>
-              </div>
-            </form>
-          )}
-
           {recentObservations.length > 0 && (
             <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-white/10 dark:bg-white/5">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-                Recent Bank / UPI Alerts Detected from Gmail ({recentObservations.length})
+                Recent Auto-Verified Bank / UPI Alerts ({recentObservations.length})
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                 {recentObservations.slice(0, 6).map((obs) => (
@@ -1082,7 +973,7 @@ const FeeManagement = ({ userType }) => {
                 className="inline-flex items-center gap-2 rounded-xl bg-[#17b88b] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#149e77] cursor-pointer"
               >
                 <QrCode className="h-4 w-4" />
-                Pay Advance Fee via UPI ({upiId})
+                Pay Advance Fee via UPI
               </button>
             </div>
           )}
@@ -1268,7 +1159,7 @@ const FeeManagement = ({ userType }) => {
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-[0.2em] opacity-90 flex items-center gap-1.5">
                   <Radio className="h-3 w-3 animate-pulse" />
-                  Presentify YouPI-PG • Live Gmail Auto-Verify
+                  Presentify Official Gateway • Auto-Verify
                 </div>
                 <h3 className="font-display text-lg font-bold mt-0.5">
                   {upiModal.mode === 'advance' ? 'Advance Fee Deposit' : 'Pay Semester Fee via UPI'}
@@ -1350,20 +1241,13 @@ const FeeManagement = ({ userType }) => {
                       <div className="space-y-2.5">
                         <div>
                           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                            Pay To Verified UPI ID
+                            Verified Merchant Gateway
                           </div>
-                          <div className="mt-1 flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 dark:border-white/10 dark:bg-[#181818]">
-                            <span className="font-mono-num text-sm font-bold text-[#17b88b] truncate">
-                              {upiId}
+                          <div className="mt-1 flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-3 py-2">
+                            <ShieldCheck className="h-4 w-4 text-[#17b88b] shrink-0" />
+                            <span className="text-xs font-bold text-[#17b88b] truncate">
+                              Presentify Campus Official UPI
                             </span>
-                            <button
-                              type="button"
-                              onClick={copyUpi}
-                              className="rounded-lg bg-[#17b88b]/12 p-1.5 text-[#17b88b] hover:bg-[#17b88b]/20 cursor-pointer"
-                              title="Copy UPI ID"
-                            >
-                              <Copy className="h-3.5 w-3.5" />
-                            </button>
                           </div>
                         </div>
 
@@ -1467,8 +1351,8 @@ const FeeManagement = ({ userType }) => {
                       </div>
 
                       <form onSubmit={handleNotifyPayer} className="space-y-2 pt-1 border-t border-slate-200/70 dark:border-white/10">
-                        <div className="text-[11px] text-slate-500">
-                          Bind Parent/Friend UPI ID for exact match &amp; optionally email them a tap-to-pay request:
+                        <div className="text-[11px] text-slate-500 leading-relaxed">
+                          Bind Parent/Friend UPI ID for exclusive verification &amp; send a one-tap payment link. Note: In-app PhonePe/Paytm &ldquo;Approve/Decline&rdquo; push alerts (like IRCTC) require NPCI Merchant Payment Aggregator keys (Razorpay/Cashfree).
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <input
@@ -1504,11 +1388,11 @@ const FeeManagement = ({ userType }) => {
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 text-xs font-bold text-[#17b88b]">
                           <Clock className="h-4 w-4 animate-pulse shrink-0" />
-                          Listening to Gmail Inbox Automatically (No UTR Needed)
+                          Listening for Payment Confirmation Automatically
                         </div>
                       </div>
                       <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                        Scan the QR above and complete ₹{Number(activeClaim.amount).toLocaleString('en-IN')} payment on your phone. As soon as your bank / UPI alert reaches Gmail, Presentify approves automatically in ~3 seconds!
+                        Scan the QR above or tap PhonePe / GPay / Paytm to pay ₹{Number(activeClaim.amount).toLocaleString('en-IN')}. As soon as your payment settles, Presentify approves automatically in ~3 seconds!
                       </p>
                       <button
                         type="button"
@@ -1518,8 +1402,8 @@ const FeeManagement = ({ userType }) => {
                       >
                         <RefreshCw className={`h-3.5 w-3.5 ${checkingInbox ? 'animate-spin' : ''}`} />
                         {checkingInbox
-                          ? 'Scanning Gmail Inbox Now...'
-                          : 'I Have Paid • Sync Gmail Inbox Now'}
+                          ? 'Checking Verification...'
+                          : 'I Have Paid • Check Verification Now'}
                       </button>
                     </div>
                   </>

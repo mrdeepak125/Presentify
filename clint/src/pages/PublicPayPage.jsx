@@ -5,7 +5,6 @@ import toast from 'react-hot-toast';
 import {
   CheckCircle2,
   Clock,
-  Copy,
   ExternalLink,
   GraduationCap,
   Printer,
@@ -91,7 +90,7 @@ const PublicPayPage = () => {
       if (res.data.status === 'approved') {
         toast.success(`Payment confirmed! Receipt ${res.data.receiptNo} generated.`);
       } else {
-        toast('Checked Gmail inbox — waiting for UPI bank alert...', { icon: '📬' });
+        toast('Checked payment status — waiting for confirmation alert...', { icon: '📬' });
       }
     } catch {
       toast.error('Check failed');
@@ -140,7 +139,7 @@ const PublicPayPage = () => {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
               <GraduationCap className="h-4 w-4" />
-              Presentify YouPI-PG
+              Presentify Campus Pay
             </div>
             <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold">
               <Radio className="h-3 w-3 animate-pulse" />
@@ -187,18 +186,9 @@ const PublicPayPage = () => {
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-white/10 dark:bg-[#181818]">
-                  <span className="font-mono-num font-bold text-[#17b88b]">{info.upiId}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(info.upiId);
-                      toast.success(`Copied ${info.upiId}`);
-                    }}
-                    className="text-[#17b88b] cursor-pointer"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                  </button>
+                <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-[#17b88b]">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Verified Merchant • Presentify Official UPI
                 </div>
 
                 {/* Direct Mobile UPI App Buttons */}

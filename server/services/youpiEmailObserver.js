@@ -647,23 +647,17 @@ function startGmailObserver() {
   }
   if (observerState.running) return;
   observerState.running = true;
-  console.log(`[YouPI Observer] Live Gmail IMAP auto-verification active for ${creds.user} (${MERCHANT_UPI_ID})`);
+  console.log('[YouPI Observer] Live auto-verification observer active');
   scheduleNextPoll(3000);
 }
 
 function getObserverStatus() {
   const creds = getObserverCredentials();
-  const targetEmail = String(process.env.OBSERVER_EMAIL_USER || process.env.EMAIL_USER || '').trim();
-  const needsAppPassword = Boolean(
-    process.env.OBSERVER_EMAIL_USER && !String(process.env.OBSERVER_EMAIL_PASS || '').trim()
-  );
   return {
     ...observerState,
     running: observerState.running || Boolean(process.env.VERCEL && creds.user && creds.pass),
-    merchantUpiId: MERCHANT_UPI_ID,
-    activeObserverEmail: creds.user,
-    targetObserverEmail: targetEmail,
-    needsAppPassword,
+    configured: Boolean(creds.user && creds.pass),
+    gatewayLabel: 'Presentify Official UPI',
   };
 }
 
