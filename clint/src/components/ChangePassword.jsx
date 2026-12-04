@@ -1,57 +1,39 @@
 import React, { useState } from 'react';
-import axios from 'axios';
 import toast from 'react-hot-toast';
+import { KeyRound, ShieldCheck } from 'lucide-react';
+import api from '../utils/api';
+import ThemeCard from './ui/ThemeCard';
+import BlurText from './reactbits/BlurText/BlurText';
+import { RevealSection } from './ui/MotionPrimitives';
 
-const ChangePassword = ({ userType }) => {
+const ChangePassword = () => {
   const [formData, setFormData] = useState({
     currentPassword: '',
     newPassword: '',
-    confirmPassword: ''
+    confirmPassword: '',
   });
   const [loading, setLoading] = useState(false);
-  console.log(userType);
-  
 
   const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value
-    });
+    setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
-
-    // Validate passwords
     if (formData.newPassword !== formData.confirmPassword) {
       toast.error('New passwords do not match');
-      setLoading(false);
       return;
     }
-
     if (formData.newPassword.length < 6) {
       toast.error('Password must be at least 6 characters long');
-      setLoading(false);
       return;
     }
 
+    setLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      await axios.post(
-        `${import.meta.env.VITE_API_BASE_URL}/auth/change-password`,
-        formData,
-        {
-          headers: { Authorization: `Bearer ${token}` }
-        }
-      );
-
-      toast.success('Password changed successfully!');
-      setFormData({
-        currentPassword: '',
-        newPassword: '',
-        confirmPassword: ''
-      });
+      await api.post('/auth/change-password', formData);
+      toast.success('Password updated successfully');
+      setFormData({ currentPassword: '', newPassword: '', confirmPassword: '' });
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to change password');
     } finally {
@@ -60,64 +42,59 @@ const ChangePassword = ({ userType }) => {
   };
 
   return (
-    <div className="bg-white p-6 rounded-lg shadow-md">
-      <h2 className="text-xl font-bold mb-4">Change Password</h2>
-      
-      <form onSubmit={handleSubmit} className="space-y-4">
+    <div className="max-w-xl space-y-6">
+      <RevealSection>
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Current Password
-          </label>
-          <input
-            type="password"
-            name="currentPassword"
-            value={formData.currentPassword}
-            onChange={handleChange}
-            required
-            className="mt-1 block w-full border border-gray-300 rounded-md py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-          />
+          <span className="font-mono-num text-[11px] uppercase tracking-[0.18em] text-[#17b88b] font-semibold">
+            Account Security
+          </span>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight mt-0.5">
+            <BlurText text="Change Password" delay={45} trigger="load" />
+          </h2>
         </div>
-        
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            New Password
-          </label>
-          <input
-            type="password"
-            name="newPassword"
-            value={formData.newPassword}
-            onChange={handleChange}
-            required
-            minLength="6"
-            className="mt-1 block w-full border border-gray-300 rounded-md py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-          />
+      </RevealSection>
+
+      <ThemeCard>
+        <div className="flex items-center gap-3 mb-5 pb-4 border-b border-slate-200/70 dark:border-white/10">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#17b88b]/12 text-[#17b88b]">
+            <ShieldCheck className="h-5 w-5" />
+          </div>
+          <div>
+            <h3 className="font-semibold text-sm">Credentials & Access Protection</h3>
+            <p className="text-xs text-slate-500">Use at least 6 characters with letters and numbers.</p>
+          </div>
         </div>
-        
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">
-            Confirm New Password
-          </label>
-          <input
-            type="password"
-            name="confirmPassword"
-            value={formData.confirmPassword}
-            onChange={handleChange}
-            required
-            minLength="6"
-            className="mt-1 block w-full border border-gray-300 rounded-md py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-          />
-        </div>
-        
-        <div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {[
+            ['currentPassword', 'Current Password'],
+            ['newPassword', 'New Password'],
+            ['confirmPassword', 'Confirm New Password'],
+          ].map(([name, label]) => (
+            <div key={name}>
+              <label className="block text-xs font-semibold text-slate-500 mb-1">{label}</label>
+              <input
+                type="password"
+                name={name}
+                value={formData[name]}
+                onChange={handleChange}
+                required
+                minLength={name !== 'currentPassword' ? 6 : undefined}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-[#17b88b] dark:border-white/10 dark:bg-[#181818]"
+              />
+            </div>
+          ))}
+
           <button
             type="submit"
             disabled={loading}
-            className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#17b88b] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#149e77] disabled:opacity-50 cursor-pointer"
           >
-            {loading ? 'Changing Password...' : 'Change Password'}
+            <KeyRound className="h-4 w-4" />
+            {loading ? 'Updating...' : 'Update Password'}
           </button>
-        </div>
-      </form>
+        </form>
+      </ThemeCard>
     </div>
   );
 };

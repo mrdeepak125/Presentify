@@ -2,7 +2,7 @@ const express = require('express');
 const Attendance = require('../models/Attendance');
 const Timetable = require('../models/Timetable');
 const Homework = require('../models/Homework');
-const User = require('../models/User'); // Add this import
+const User = require('../models/User');
 const auth = require('../middleware/auth');
 const dotenv = require('dotenv');
 dotenv.config();
@@ -14,34 +14,44 @@ router.get('/attendance', auth, async (req, res) => {
   try {
     const { month } = req.query;
     const studentId = req.userId;
-    
-    let startDate, endDate;
-    if (month) {
-      const year = parseInt(month.split('-')[0]);
-      const monthNum = parseInt(month.split('-')[1]) - 1;
-      startDate = new Date(year, monthNum, 1);
-      endDate = new Date(year, monthNum + 1, 0);
-    } else {
-      // Default to current month
-      const now = new Date();
-      startDate = new Date(now.getFullYear(), now.getMonth(), 1);
-      endDate = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+
+    const query = { student: studentId };
+    if (month && month !== 'all') {
+      const year = parseInt(month.split('-')[0], 10);
+      const monthNum = parseInt(month.split('-')[1], 10) - 1;
+      const startDate = new Date(Date.UTC(year, monthNum, 1));
+      const endDate = new Date(Date.UTC(year, monthNum + 1, 0, 23, 59, 59, 999));
+      query.date = { $gte: startDate, $lte: endDate };
     }
-    
-    const attendanceRecords = await Attendance.find({
-      student: studentId,
-      date: { $gte: startDate, $lte: endDate }
-    }).sort({ date: -1 });
-    
-    // Calculate stats
-    const stats = {
-      present: attendanceRecords.filter(r => r.status === 'present').length,
-      absent: attendanceRecords.filter(r => r.status === 'absent').length,
-      leave: attendanceRecords.filter(r => r.status === 'leave').length,
-      total: attendanceRecords.length
-    };
-    
-    res.json({ records: attendanceRecords, stats });
+
+    const attendanceRecords = await Attendance.find(query).sort({ date: -1 });
+
+    const present = attendanceRecords.filter((r) => r.status === 'present').length;
+    const absent = attendanceRecords.filter((r) => r.status === 'absent').length;
+    const leave = attendanceRecords.filter((r) => r.status === 'leave').length;
+    const total = attendanceRecords.length;
+    const percentage = total > 0 ? Number((((present + leave) / total) * 100).toFixed(1)) : 100;
+
+    // Subject summary
+    const subjectMap = {};
+    attendanceRecords.forEach((rec) => {
+      if (!subjectMap[rec.subject]) {
+        subjectMap[rec.subject] = { subject: rec.subject, present: 0, absent: 0, leave: 0, total: 0 };
+      }
+      subjectMap[rec.subject].total += 1;
+      subjectMap[rec.subject][rec.status] += 1;
+    });
+
+    const subjectBreakdown = Object.values(subjectMap).map((s) => ({
+      ...s,
+      percentage: s.total > 0 ? Number((((s.present + s.leave) / s.total) * 100).toFixed(1)) : 100
+    }));
+
+    res.json({
+      records: attendanceRecords,
+      stats: { present, absent, leave, total, percentage },
+      subjectBreakdown
+    });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Server error' });
@@ -51,24 +61,30 @@ router.get('/attendance', auth, async (req, res) => {
 // Get student's timetable
 router.get('/timetable', auth, async (req, res) => {
   try {
-    // Get student's class from their profile
     const student = await User.findById(req.userId);
     if (!student) {
       return res.status(404).json({ message: 'Student not found' });
     }
-    
-    // Get current timetable for student's class
+
     const now = new Date();
-    const timetable = await Timetable.findOne({
+    let timetable = await Timetable.findOne({
       class: student.class,
       effectiveFrom: { $lte: now },
       effectiveTo: { $gte: now }
-    }).populate('days.periods.teacher', 'name');
-    
+    })
+      .populate('days.periods.teacher', 'name')
+      .sort({ createdAt: -1 });
+
+    if (!timetable) {
+      timetable = await Timetable.findOne({ class: student.class })
+        .populate('days.periods.teacher', 'name')
+        .sort({ createdAt: -1 });
+    }
+
     if (!timetable) {
       return res.status(404).json({ message: 'No timetable found for your class' });
     }
-    
+
     res.json(timetable);
   } catch (error) {
     console.error(error);
@@ -76,22 +92,32 @@ router.get('/timetable', auth, async (req, res) => {
   }
 });
 
-// Get student's homeworks
+// Get student's homeworks (with submission state)
 router.get('/homework', auth, async (req, res) => {
   try {
-    // Get student's class from their profile
     const student = await User.findById(req.userId);
     if (!student) {
       return res.status(404).json({ message: 'Student not found' });
     }
-    
-    const homeworks = await Homework.find({ 
-      class: student.class 
-    })
-    .populate('assignedBy', 'name')
-    .sort({ dueDate: 1 });
-    
-    res.json(homeworks);
+
+    const queryClass = req.query.class || student.class;
+    const homeworks = await Homework.find({ class: queryClass })
+      .populate('assignedBy', 'name')
+      .sort({ dueDate: 1 });
+
+    const enriched = homeworks.map((hw) => {
+      const obj = hw.toObject();
+      const mySub = (obj.submissions || []).find(
+        (s) => s.student.toString() === req.userId
+      );
+      return {
+        ...obj,
+        isSubmitted: Boolean(mySub),
+        mySubmission: mySub || null
+      };
+    });
+
+    res.json(enriched);
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Server error' });

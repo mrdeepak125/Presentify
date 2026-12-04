@@ -24,7 +24,26 @@ const userSchema = new mongoose.Schema({
   },
   class: {
     type: String,
-    default: ''
+    default: '',
+    trim: true
+  },
+  department: {
+    type: String,
+    default: 'Computer Science',
+    trim: true
+  },
+  semester: {
+    type: Number,
+    default: 1
+  },
+  section: {
+    type: String,
+    default: 'A',
+    trim: true
+  },
+  maxWeeklyHours: {
+    type: Number,
+    default: 18
   },
   profile: {
     gender: {
@@ -69,9 +88,9 @@ const userSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Add index for better performance
 userSchema.index({ email: 1 });
 userSchema.index({ role: 1 });
 userSchema.index({ class: 1 });
+userSchema.index({ department: 1, semester: 1 });
 
 module.exports = mongoose.model('User', userSchema);

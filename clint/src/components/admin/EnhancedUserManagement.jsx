@@ -1,125 +1,130 @@
-import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import React, { useState, useEffect, useCallback } from 'react';
+import toast from 'react-hot-toast';
+import { UserPlus, Users } from 'lucide-react';
+import api from '../../utils/api';
+import ThemeCard from '../ui/ThemeCard';
+import CountUp from '../reactbits/CountUp/CountUp';
+import BlurText from '../reactbits/BlurText/BlurText';
 import EnhancedAddTeacherForm from './EnhancedAddTeacherForm';
 import EnhancedAddStudentForm from './EnhancedAddStudentForm';
 import UserList from './UserList';
+import { RevealSection } from '../ui/MotionPrimitives';
 
 const EnhancedUserManagement = () => {
   const [activeForm, setActiveForm] = useState('list');
   const [stats, setStats] = useState({ totalStudents: 0, totalTeachers: 0, totalAdmins: 0 });
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
 
-  useEffect(() => {
-    fetchStats();
-  }, []);
-
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
     try {
-      const token = localStorage.getItem('token');
-      const response = await axios.get(
-        `${import.meta.env.VITE_API_BASE_URL}/admin/stats`,
-        {
-          headers: { Authorization: `Bearer ${token}` }
-        }
-      );
-      
+      const response = await api.get('/admin/stats');
       setStats(response.data);
     } catch (error) {
       console.error('Error fetching stats:', error);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchStats();
+  }, [fetchStats]);
 
   return (
-    <div className="bg-white p-6 rounded-lg shadow-md">
-      <h2 className="text-2xl font-bold mb-6 text-blue-800">User Management</h2>
-      
-      {message && (
-        <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-4">
-          {message}
+    <div className="space-y-6">
+      <RevealSection>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <span className="font-mono-num text-[11px] uppercase tracking-[0.18em] text-[#17b88b] font-semibold">
+              Identity & Access Directory
+            </span>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight mt-0.5">
+              <BlurText text="User Management" delay={40} trigger="load" />
+            </h2>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveForm('list')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold cursor-pointer ${
+                activeForm === 'list'
+                  ? 'bg-[#17b88b] text-white'
+                  : 'border border-slate-200 bg-white text-slate-600 dark:border-white/10 dark:bg-[#202124] dark:text-slate-300'
+              }`}
+            >
+              <Users className="h-3.5 w-3.5" />
+              Directory
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveForm('teacher')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold cursor-pointer ${
+                activeForm === 'teacher'
+                  ? 'bg-[#17b88b] text-white'
+                  : 'border border-slate-200 bg-white text-slate-600 dark:border-white/10 dark:bg-[#202124] dark:text-slate-300'
+              }`}
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Add Faculty
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveForm('student')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold cursor-pointer ${
+                activeForm === 'student'
+                  ? 'bg-[#17b88b] text-white'
+                  : 'border border-slate-200 bg-white text-slate-600 dark:border-white/10 dark:bg-[#202124] dark:text-slate-300'
+              }`}
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              Add Student
+            </button>
+          </div>
         </div>
-      )}
-      
-      {error && (
-        <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
-          {error}
-        </div>
-      )}
-      
-      {/* Statistics */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-        <div className="bg-blue-50 p-4 rounded-lg text-center">
-          <h3 className="text-2xl font-bold text-blue-700">{stats.totalStudents}</h3>
-          <p className="text-blue-600">Total Students</p>
-        </div>
-        <div className="bg-green-50 p-4 rounded-lg text-center">
-          <h3 className="text-2xl font-bold text-green-700">{stats.totalTeachers}</h3>
-          <p className="text-green-600">Total Teachers</p>
-        </div>
-        <div className="bg-purple-50 p-4 rounded-lg text-center">
-          <h3 className="text-2xl font-bold text-purple-700">{stats.totalAdmins}</h3>
-          <p className="text-purple-600">Total Admins</p>
-        </div>
-      </div>
-      
-      <div className="flex space-x-4 mb-6">
-        <button
-          className={`px-4 py-2 rounded-md ${
-            activeForm === 'list' 
-              ? 'bg-blue-600 text-white' 
-              : 'bg-gray-200 text-gray-700'
-          }`}
-          onClick={() => setActiveForm('list')}
-        >
-          View All Users
-        </button>
-        <button
-          className={`px-4 py-2 rounded-md ${
-            activeForm === 'teacher' 
-              ? 'bg-blue-600 text-white' 
-              : 'bg-gray-200 text-gray-700'
-          }`}
-          onClick={() => setActiveForm('teacher')}
-        >
-          Add Teacher
-        </button>
-        <button
-          className={`px-4 py-2 rounded-md ${
-            activeForm === 'student' 
-              ? 'bg-blue-600 text-white' 
-              : 'bg-gray-200 text-gray-700'
-          }`}
-          onClick={() => setActiveForm('student')}
-        >
-          Add Student
-        </button>
+      </RevealSection>
+
+      <div className="grid grid-cols-3 gap-4">
+        <ThemeCard className="!p-4">
+          <div className="text-xs text-slate-500">Students</div>
+          <div className="mt-1 text-2xl font-bold text-[#17b88b]">
+            <CountUp to={stats.totalStudents || 0} trigger="load" />
+          </div>
+        </ThemeCard>
+        <ThemeCard className="!p-4">
+          <div className="text-xs text-slate-500">Faculty</div>
+          <div className="mt-1 text-2xl font-bold">
+            <CountUp to={stats.totalTeachers || 0} trigger="load" />
+          </div>
+        </ThemeCard>
+        <ThemeCard className="!p-4">
+          <div className="text-xs text-slate-500">Admins</div>
+          <div className="mt-1 text-2xl font-bold">
+            <CountUp to={stats.totalAdmins || 0} trigger="load" />
+          </div>
+        </ThemeCard>
       </div>
 
       {activeForm === 'teacher' ? (
-        <EnhancedAddTeacherForm 
+        <EnhancedAddTeacherForm
           onSuccess={() => {
-            setMessage('Teacher added successfully!');
-            setActiveForm('list');
             fetchStats();
           }}
-          onError={(error) => setError(error)}
+          onDone={() => setActiveForm('list')}
+          onError={(err) => toast.error(typeof err === 'string' ? err : 'Failed to add faculty')}
         />
       ) : activeForm === 'student' ? (
-        <EnhancedAddStudentForm 
+        <EnhancedAddStudentForm
           onSuccess={() => {
-            setMessage('Student added successfully!');
-            setActiveForm('list');
             fetchStats();
           }}
-          onError={(error) => setError(error)}
+          onDone={() => setActiveForm('list')}
+          onError={(err) => toast.error(typeof err === 'string' ? err : 'Failed to add student')}
         />
       ) : (
-        <UserList 
+        <UserList
           onUpdate={() => {
-            setMessage('User updated successfully!');
+            toast.success('User directory updated');
             fetchStats();
           }}
-          onError={(error) => setError(error)}
+          onError={(msg) => toast.error(msg || 'Operation failed')}
         />
       )}
     </div>

@@ -1,0 +1,10 @@
+.git
+.agents
+**/node_modules
+clint/dist
+.env
+**/.env
+**/.env.local
+server/uploads
+*.log
+

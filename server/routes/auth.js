@@ -13,24 +13,20 @@ router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    // Check if user exists
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: String(email || '').trim().toLowerCase() });
     if (!user) {
       return res.status(400).json({ message: 'Invalid credentials' });
     }
 
-    // Check password
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
       return res.status(400).json({ message: 'Invalid credentials' });
     }
 
-    // Check if user is active
     if (!user.isActive) {
       return res.status(400).json({ message: 'Account is deactivated' });
     }
 
-    // Create JWT token
     const token = jwt.sign(
       { userId: user._id },
       process.env.JWT_SECRET,
@@ -43,9 +39,25 @@ router.post('/login', async (req, res) => {
         id: user._id,
         name: user.name,
         email: user.email,
-        role: user.role
+        role: user.role,
+        class: user.class,
+        department: user.department,
+        semester: user.semester,
+        section: user.section,
+        uniqueId: user.profile?.uniqueId || '',
+        photo: user.profile?.photo || ''
       }
     });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+// Get current user profile
+router.get('/me', auth, async (req, res) => {
+  try {
+    res.json(req.user);
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: 'Server error' });
@@ -58,7 +70,6 @@ router.post('/change-password', auth, async (req, res) => {
     const { currentPassword, newPassword, confirmPassword } = req.body;
     const userId = req.userId;
 
-    // Validate inputs
     if (!currentPassword || !newPassword || !confirmPassword) {
       return res.status(400).json({ message: 'All fields are required' });
     }
@@ -71,22 +82,17 @@ router.post('/change-password', auth, async (req, res) => {
       return res.status(400).json({ message: 'Password must be at least 6 characters long' });
     }
 
-    // Get user
     const user = await User.findById(userId);
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    // Verify current password
     const isMatch = await bcrypt.compare(currentPassword, user.password);
     if (!isMatch) {
       return res.status(400).json({ message: 'Current password is incorrect' });
     }
 
-    // Hash new password
     const hashedPassword = await bcrypt.hash(newPassword, 12);
-
-    // Update password
     user.password = hashedPassword;
     await user.save();
 

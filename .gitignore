@@ -1,0 +1,17 @@
+node_modules/
+clint/node_modules/
+server/node_modules/
+clint/dist/
+.vercel
+clint/.vercel
+server/.vercel
+.env
+clint/.env
+server/.env
+.env.local
+.env.*.local
+server/uploads/
+npm-debug.log*
+.DS_Store
+Thumbs.db
+

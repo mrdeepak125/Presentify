@@ -1,5 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Download, RefreshCw, ClipboardList } from 'lucide-react';
+import api from '../../utils/api';
+import ThemeCard from '../ui/ThemeCard';
+import BlurText from '../reactbits/BlurText/BlurText';
+import { EmptyState, RevealSection, StatusPill } from '../ui/MotionPrimitives';
 
 const AttendanceManagement = () => {
   const [attendanceRecords, setAttendanceRecords] = useState([]);
@@ -7,53 +11,39 @@ const AttendanceManagement = () => {
   const [filterClass, setFilterClass] = useState('');
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    fetchAttendanceRecords();
-  }, [filterDate, filterClass]);
-
-  const fetchAttendanceRecords = async () => {
+  const fetchAttendanceRecords = useCallback(async () => {
     setLoading(true);
     try {
-      const token = localStorage.getItem('token');
       const params = {};
-      
       if (filterDate) params.date = filterDate;
       if (filterClass) params.class = filterClass;
-      
-      // Correct endpoint: /api/attendance/admin (not /api/admin/attendance)
-      const response = await axios.get(
-        `${import.meta.env.VITE_API_BASE_URL}/attendance/admin`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-          params
-        }
-      );
-      
-      setAttendanceRecords(response.data);
+
+      const response = await api.get('/attendance/admin', { params });
+      setAttendanceRecords(response.data || []);
     } catch (error) {
       console.error('Error fetching attendance records:', error);
     } finally {
       setLoading(false);
     }
-  };
+  }, [filterDate, filterClass]);
+
+  useEffect(() => {
+    fetchAttendanceRecords();
+  }, [fetchAttendanceRecords]);
 
   const exportToCSV = () => {
     const headers = ['Date', 'Class', 'Student Name', 'Student ID', 'Status', 'Subject', 'Marked By'];
-    const csvData = attendanceRecords.map(record => [
+    const csvData = attendanceRecords.map((record) => [
       new Date(record.date).toLocaleDateString(),
       record.student?.class || 'N/A',
       record.student?.name || 'Unknown',
       record.student?.profile?.uniqueId || 'N/A',
       record.status,
       record.subject,
-      record.markedBy?.name || 'Unknown'
+      record.markedBy?.name || 'Unknown',
     ]);
-    
-    const csvContent = [
-      headers.join(','),
-      ...csvData.map(row => row.join(','))
-    ].join('\n');
-    
+
+    const csvContent = [headers.join(','), ...csvData.map((row) => row.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -63,137 +53,136 @@ const AttendanceManagement = () => {
   };
 
   return (
-    <div className="bg-white p-6 rounded-lg shadow-md">
-      <h2 className="text-xl font-bold mb-4">Attendance Management</h2>
-      
-      <div className="mb-6 flex space-x-4">
-        <div>
-          <label className="block text-sm font-medium text-gray-700">Filter by Date</label>
-          <input
-            type="date"
-            value={filterDate}
-            onChange={(e) => setFilterDate(e.target.value)}
-            className="mt-1 block border border-gray-300 rounded-md py-2 px-3"
-          />
-        </div>
-        
-        <div>
-          <label className="block text-sm font-medium text-gray-700">Filter by Class</label>
-          <input
-            type="text"
-            value={filterClass}
-            onChange={(e) => setFilterClass(e.target.value)}
-            placeholder="Enter class"
-            className="mt-1 block border border-gray-300 rounded-md py-2 px-3"
-          />
-        </div>
-        
-        <div className="flex items-end">
+    <div className="space-y-6">
+      <RevealSection>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <span className="font-mono-num text-[11px] uppercase tracking-[0.18em] text-[#17b88b] font-semibold">
+              Institution Audit Ledger
+            </span>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight mt-0.5">
+              <BlurText text="Attendance Logs & Export" delay={40} trigger="load" />
+            </h2>
+          </div>
+
           <button
-            onClick={fetchAttendanceRecords}
-            className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 mr-2"
-          >
-            Apply Filters
-          </button>
-          
-          <button
+            type="button"
             onClick={exportToCSV}
-            className="bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#17b88b] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#149e77] cursor-pointer"
           >
+            <Download className="h-4 w-4" />
             Export CSV
           </button>
         </div>
-      </div>
-      
-      {loading ? (
-        <div className="text-center py-4">Loading attendance records...</div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Date
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Student
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  ID
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Class
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Subject
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Status
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Marked By
-                </th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
-              {attendanceRecords.map((record) => (
-                <tr key={record._id}>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    {new Date(record.date).toLocaleDateString()}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="flex items-center">
-                      <div className="h-10 w-10 flex-shrink-0">
-                        <img
-                          className="h-10 w-10 rounded-full"
-                          src={record.student?.profile?.photo || 'https://api.dicebear.com/6.x/thumbs/svg?seed=student'}
-                          alt=""
-                          onError={(e) => {
-                            e.target.src = 'https://api.dicebear.com/6.x/thumbs/svg?seed=student';
-                          }}
-                        />
-                      </div>
-                      <div className="ml-4">
-                        <div className="text-sm font-medium text-gray-900">
-                          {record.student?.name || 'Unknown Student'}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    {record.student?.profile?.uniqueId || 'N/A'}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    {record.student?.class || 'N/A'}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    {record.subject}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${
-                      record.status === 'present' 
-                        ? 'bg-green-100 text-green-800' 
-                        : record.status === 'absent'
-                          ? 'bg-red-100 text-red-800'
-                          : 'bg-yellow-100 text-yellow-800'
-                    }`}>
-                      {record.status}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    {record.markedBy?.name || 'Unknown Teacher'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          
-          {attendanceRecords.length === 0 && !loading && (
-            <div className="text-center py-8 text-gray-500">
-              No attendance records found
-            </div>
-          )}
+      </RevealSection>
+
+      <ThemeCard className="!p-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1">Filter by Date</label>
+            <input
+              type="date"
+              value={filterDate}
+              onChange={(e) => setFilterDate(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-white/10 dark:bg-[#181818]"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 mb-1">Filter by Class</label>
+            <input
+              type="text"
+              value={filterClass}
+              onChange={(e) => setFilterClass(e.target.value)}
+              placeholder="e.g., CSE-4A"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-white/10 dark:bg-[#181818]"
+            />
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={fetchAttendanceRecords}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold hover:border-[#17b88b] dark:border-white/10 dark:bg-white/5 cursor-pointer"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </button>
+            {(filterDate || filterClass) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterDate('');
+                  setFilterClass('');
+                }}
+                className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-500 dark:border-white/10"
+              >
+                Clear
+              </button>
+            )}
+          </div>
         </div>
+      </ThemeCard>
+
+      {loading ? (
+        <div className="py-12 text-center text-sm text-slate-500">Loading attendance logs...</div>
+      ) : attendanceRecords.length === 0 ? (
+        <EmptyState
+          icon={ClipboardList}
+          title="No attendance records found"
+          description="Try clearing filters or mark attendance from the Faculty portal."
+        />
+      ) : (
+        <ThemeCard className="!p-0 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/70 text-left text-xs uppercase text-slate-500 dark:border-white/10 dark:bg-white/5">
+                  <th className="px-4 py-3">Date</th>
+                  <th className="px-4 py-3">Student</th>
+                  <th className="px-4 py-3">Class</th>
+                  <th className="px-4 py-3">Subject</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Marked By</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-white/5">
+                {attendanceRecords.map((record) => (
+                  <tr key={record._id}>
+                    <td className="px-4 py-3 font-mono-num text-xs text-slate-500 whitespace-nowrap">
+                      {new Date(record.date).toLocaleDateString()}
+                    </td>
+                    <td className="px-4 py-3 font-medium">
+                      {record.student?.name || 'Unknown'}
+                      <span className="ml-2 font-mono-num text-xs text-slate-400">
+                        #{record.student?.profile?.uniqueId || 'N/A'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-xs">{record.student?.class || record.class || 'N/A'}</td>
+                    <td className="px-4 py-3 text-xs font-medium">
+                      {record.subject}
+                      {record.periodNumber ? ` (P${record.periodNumber})` : ''}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusPill
+                        status={
+                          record.status === 'present'
+                            ? 'success'
+                            : record.status === 'absent'
+                            ? 'danger'
+                            : 'warning'
+                        }
+                      >
+                        {record.status}
+                      </StatusPill>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-500">
+                      {record.markedBy?.name || 'System'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </ThemeCard>
       )}
     </div>
   );

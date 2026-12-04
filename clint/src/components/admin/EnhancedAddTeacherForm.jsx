@@ -1,177 +1,170 @@
 import React, { useState } from 'react';
-import axios from 'axios';
 import toast from 'react-hot-toast';
+import api from '../../utils/api';
+import ThemeCard from '../ui/ThemeCard';
 
-const EnhancedAddTeacherForm = ({ onSuccess, onError }) => {
-  const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    gender: '',
-    dob: '',
-    mobileNo: '',
-    subjects: '',
-    experience: ''
-  });
+const INITIAL_TEACHER_FORM = {
+  name: '',
+  email: '',
+  gender: '',
+  dob: '',
+  mobileNo: '',
+  subjects: '',
+  experience: '',
+  department: 'Computer Science',
+  maxWeeklyHours: 18,
+};
+
+const DEPARTMENTS = [
+  'Computer Science',
+  'Information Technology',
+  'Mathematics',
+  'Electronics',
+  'Electrical',
+  'Mechanical',
+  'Civil',
+  'Business Administration',
+];
+
+const EnhancedAddTeacherForm = ({ onSuccess, onDone, onError }) => {
+  const [formData, setFormData] = useState(INITIAL_TEACHER_FORM);
   const [photo, setPhoto] = useState(null);
+  const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState('');
   const [photoPreview, setPhotoPreview] = useState('');
   const [uploading, setUploading] = useState(false);
-  const [generatedPassword, setGeneratedPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [createdTeacher, setCreatedTeacher] = useState(null);
 
   const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value
-    });
+    setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
   const handlePhotoChange = (e) => {
     const file = e.target.files[0];
-    
-    if (file) {
-      // Check file size (10MB limit)
-      if (file.size > 10 * 1024 * 1024) {
-        toast.error('File size must be less than 10MB');
-        return;
-      }
-      
-      // Check file type
-      if (!file.type.startsWith('image/')) {
-        toast.error('Only image files are allowed');
-        return;
-      }
-      
-      setPhoto(file);
-      
-      // Create preview
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        setPhotoPreview(e.target.result);
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error('File size must be less than 10MB');
+      return;
     }
+    if (!file.type.startsWith('image/')) {
+      toast.error('Only image files are allowed');
+      return;
+    }
+    setPhoto(file);
+    setUploadedPhotoUrl('');
+    const reader = new FileReader();
+    reader.onload = (ev) => setPhotoPreview(ev.target.result);
+    reader.readAsDataURL(file);
   };
 
   const uploadPhoto = async () => {
     if (!photo) return null;
-
+    if (uploadedPhotoUrl) return uploadedPhotoUrl;
     setUploading(true);
     try {
-      const token = localStorage.getItem('token');
-      const formData = new FormData();
-      formData.append('photo', photo);
-
-      const response = await axios.post(
-        `${import.meta.env.VITE_API_BASE_URL}/admin/upload-photo`,
-        formData,
-        {
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'multipart/form-data'
-          }
-        }
-      );
-
+      const fd = new FormData();
+      fd.append('photo', photo);
+      const response = await api.post('/admin/upload-photo', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setUploadedPhotoUrl(response.data.photoUrl);
       return response.data.photoUrl;
-    } catch (error) {
-      console.error('Error uploading photo:', error);
-      toast.error('Failed to upload photo');
+    } catch {
+      toast.error('Photo upload failed');
       return null;
     } finally {
       setUploading(false);
     }
   };
 
+  const handleReset = () => {
+    setFormData(INITIAL_TEACHER_FORM);
+    setPhoto(null);
+    setUploadedPhotoUrl('');
+    setPhotoPreview('');
+    setCreatedTeacher(null);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    
-    // Validate form
-    if (!formData.name || !formData.email) {
+    if (!formData.name.trim() || !formData.email.trim()) {
       toast.error('Name and email are required');
       return;
     }
-
+    setSubmitting(true);
     try {
-      // Upload photo first
-      let photoUrl = null;
-      if (photo) {
+      let photoUrl = uploadedPhotoUrl || null;
+      if (photo && !photoUrl) {
         photoUrl = await uploadPhoto();
-        if (!photoUrl) return; // Stop if photo upload failed
+        if (!photoUrl) return;
       }
-
-      const token = localStorage.getItem('token');
-      
-      // Submit teacher data with photo URL
-      const response = await axios.post(
-        `${import.meta.env.VITE_API_BASE_URL}/admin/add-teacher`,
-        {
-          ...formData,
-          photo: photoUrl
-        },
-        {
-          headers: { Authorization: `Bearer ${token}` }
-        }
-      );
-
-      setGeneratedPassword(response.data.password);
-      toast.success('Teacher added successfully!');
-      onSuccess();
-      
-      // Reset form
-      setFormData({
-        name: '',
-        email: '',
-        gender: '',
-        dob: '',
-        mobileNo: '',
-        subjects: '',
-        experience: ''
+      const response = await api.post('/admin/add-teacher', { ...formData, photo: photoUrl || '' });
+      setCreatedTeacher({
+        name: formData.name,
+        email: formData.email,
+        password: response.data.password,
       });
-      setPhoto(null);
-      setPhotoPreview('');
-      
+      toast.success('Faculty member added!');
+      if (onSuccess) onSuccess();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to add teacher');
-      onError(err);
+      const msg = err.response?.data?.message || 'Failed to add teacher';
+      toast.error(msg);
+      if (onError) onError(msg);
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
-    <div className="bg-white p-6 rounded-lg shadow-md">
-      <h3 className="text-lg font-medium mb-4">Add New Teacher</h3>
-      
+    <ThemeCard>
+      <h3 className="font-display text-lg font-bold mb-4">Add Faculty Member</h3>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {[
+            ['name', 'Full Name *', 'text', true],
+            ['email', 'Email *', 'email', true],
+            ['subjects', 'Subjects (comma separated)', 'text', false],
+            ['experience', 'Experience (years)', 'number', false],
+            ['maxWeeklyHours', 'Max Weekly Hours', 'number', false],
+            ['mobileNo', 'Mobile Number', 'tel', false],
+            ['dob', 'Date of Birth', 'date', false],
+          ].map(([name, label, type, req]) => (
+            <div key={name}>
+              <label className="block text-xs font-semibold text-slate-500 mb-1">{label}</label>
+              <input
+                type={type}
+                name={name}
+                value={formData[name]}
+                onChange={handleChange}
+                required={req}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-white/10 dark:bg-[#181818]"
+              />
+            </div>
+          ))}
+
           <div>
-            <label className="block text-sm font-medium text-gray-700">Full Name *</label>
-            <input
-              type="text"
-              name="name"
-              value={formData.name}
+            <label className="block text-xs font-semibold text-slate-500 mb-1">Department</label>
+            <select
+              name="department"
+              value={formData.department}
               onChange={handleChange}
-              required
-              className="mt-1 block w-full border border-gray-300 rounded-md py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-            />
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-white/10 dark:bg-[#181818]"
+            >
+              {DEPARTMENTS.map((dept) => (
+                <option key={dept} value={dept}>
+                  {dept}
+                </option>
+              ))}
+            </select>
           </div>
-          
+
           <div>
-            <label className="block text-sm font-medium text-gray-700">Email *</label>
-            <input
-              type="email"
-              name="email"
-              value={formData.email}
-              onChange={handleChange}
-              required
-              className="mt-1 block w-full border border-gray-300 rounded-md py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-          
-          <div>
-            <label className="block text-sm font-medium text-gray-700">Gender</label>
+            <label className="block text-xs font-semibold text-slate-500 mb-1">Gender</label>
             <select
               name="gender"
               value={formData.gender}
               onChange={handleChange}
-              className="mt-1 block w-full border border-gray-300 rounded-md py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-white/10 dark:bg-[#181818]"
             >
               <option value="">Select Gender</option>
               <option value="male">Male</option>
@@ -179,88 +172,60 @@ const EnhancedAddTeacherForm = ({ onSuccess, onError }) => {
               <option value="other">Other</option>
             </select>
           </div>
-          
+
           <div>
-            <label className="block text-sm font-medium text-gray-700">Date of Birth</label>
-            <input
-              type="date"
-              name="dob"
-              value={formData.dob}
-              onChange={handleChange}
-              className="mt-1 block w-full border border-gray-300 rounded-md py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-          
-          <div>
-            <label className="block text-sm font-medium text-gray-700">Mobile Number</label>
-            <input
-              type="tel"
-              name="mobileNo"
-              value={formData.mobileNo}
-              onChange={handleChange}
-              className="mt-1 block w-full border border-gray-300 rounded-md py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-          
-          <div>
-            <label className="block text-sm font-medium text-gray-700">Subjects</label>
-            <input
-              type="text"
-              name="subjects"
-              value={formData.subjects}
-              onChange={handleChange}
-              placeholder="Math, Science, etc."
-              className="mt-1 block w-full border border-gray-300 rounded-md py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-          
-          <div>
-            <label className="block text-sm font-medium text-gray-700">Experience (years)</label>
-            <input
-              type="number"
-              name="experience"
-              value={formData.experience}
-              onChange={handleChange}
-              min="0"
-              className="mt-1 block w-full border border-gray-300 rounded-md py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-          
-          <div>
-            <label className="block text-sm font-medium text-gray-700">Profile Photo (Max 10MB)</label>
+            <label className="block text-xs font-semibold text-slate-500 mb-1">Profile Photo</label>
             <input
               type="file"
               accept="image/*"
               onChange={handlePhotoChange}
-              className="mt-1 block w-full border border-gray-300 rounded-md py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-white/10 dark:bg-[#181818]"
             />
             {photoPreview && (
-              <div className="mt-2">
-                <img src={photoPreview} alt="Preview" className="h-20 w-20 object-cover rounded-md" />
-              </div>
+              <img src={photoPreview} alt="Preview" className="mt-2 h-16 w-16 rounded-xl object-cover" />
             )}
           </div>
         </div>
-        
-        {generatedPassword && (
-          <div className="bg-yellow-100 border border-yellow-400 text-yellow-700 px-4 py-3 rounded">
-            <p className="font-bold">Teacher added successfully!</p>
-            <p>Generated password: <span className="font-mono">{generatedPassword}</span></p>
-            <p className="text-sm">Please share this password with the teacher.</p>
+
+        {createdTeacher && (
+          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs space-y-2">
+            <div className="font-semibold text-emerald-700 dark:text-emerald-300">
+              Faculty Added: {createdTeacher.name} ({createdTeacher.email})
+            </div>
+            <div>
+              Temporary password:{' '}
+              <strong className="font-mono-num">{createdTeacher.password}</strong>
+            </div>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleReset}
+                className="rounded-lg bg-[#17b88b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#149e77] cursor-pointer"
+              >
+                Add Another Faculty
+              </button>
+              {onDone && (
+                <button
+                  type="button"
+                  onClick={onDone}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-white/15 dark:bg-white/5 dark:text-slate-200 cursor-pointer"
+                >
+                  View Directory
+                </button>
+              )}
+            </div>
           </div>
         )}
-        
-        <div className="mt-6">
-          <button
-            type="submit"
-            disabled={uploading}
-            className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50"
-          >
-            {uploading ? 'Uploading...' : 'Add Teacher'}
-          </button>
-        </div>
+
+        <button
+          type="submit"
+          disabled={uploading || submitting}
+          className="rounded-xl bg-[#17b88b] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#149e77] disabled:opacity-50 cursor-pointer"
+        >
+          {uploading ? 'Uploading Photo...' : submitting ? 'Saving Faculty...' : 'Create Faculty Account'}
+        </button>
       </form>
-    </div>
+    </ThemeCard>
   );
 };
 

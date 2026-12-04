@@ -1,116 +1,90 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
+import { Calendar, Clock, MapPin } from 'lucide-react';
+import api from '../../utils/api';
+import ThemeCard from '../ui/ThemeCard';
+import BlurText from '../reactbits/BlurText/BlurText';
+import { EmptyState, RevealSection, StatusPill } from '../ui/MotionPrimitives';
 
 const StudentTimetable = () => {
   const [timetable, setTimetable] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetchStudentTimetable();
+    api
+      .get('/student/timetable')
+      .then((res) => setTimetable(res.data))
+      .catch(() => {})
+      .finally(() => setLoading(false));
   }, []);
 
-  const fetchStudentTimetable = async () => {
-    try {
-      const token = localStorage.getItem('token');
-      const response = await axios.get(
-        `${import.meta.env.VITE_API_BASE_URL}/student/timetable`,
-        {
-          headers: { Authorization: `Bearer ${token}` }
-        }
-      );
-      
-      setTimetable(response.data);
-    } catch (error) {
-      console.error('Error fetching student timetable:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   if (loading) {
-    return (
-      <div className="bg-white p-6 rounded-lg shadow-md">
-        <h2 className="text-xl font-bold mb-4">My Timetable</h2>
-        <div className="text-center py-4">Loading timetable...</div>
-      </div>
-    );
+    return <div className="py-12 text-center text-sm text-slate-500">Loading timetable...</div>;
   }
-
-  if (!timetable) {
-    return (
-      <div className="bg-white p-6 rounded-lg shadow-md">
-        <h2 className="text-xl font-bold mb-4">My Timetable</h2>
-        <div className="text-center py-4 text-gray-500">No timetable assigned yet.</div>
-      </div>
-    );
-  }
-
-  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   return (
-    <div className="bg-white p-6 rounded-lg shadow-md">
-      <h2 className="text-xl font-bold mb-4">My Timetable</h2>
-      
-      <div className="mb-4">
-        <p className="text-gray-600">
-          <span className="font-semibold">Class:</span> {timetable.class}
-        </p>
-        <p className="text-gray-600">
-          <span className="font-semibold">Effective:</span> {new Date(timetable.effectiveFrom).toLocaleDateString()} - {new Date(timetable.effectiveTo).toLocaleDateString()}
-        </p>
-      </div>
-      
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-gray-200">
-          <thead className="bg-gray-50">
-            <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                Time
-              </th>
-              {days.map(day => (
-                <th key={day} className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  {day}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="bg-white divide-y divide-gray-200">
-            {/* Generate time slots from 8 AM to 4 PM */}
-            {Array.from({ length: 9 }, (_, i) => {
-              const hour = 8 + i;
-              const timeSlot = `${hour}:00 - ${hour + 1}:00`;
-              
-              return (
-                <tr key={i}>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                    {timeSlot}
-                  </td>
-                  {days.map(day => {
-                    const daySchedule = timetable.days.find(d => d.day === day);
-                    const period = daySchedule?.periods.find(p => {
-                      const startHour = parseInt(p.startTime.split(':')[0]);
-                      return startHour === hour;
-                    });
-                    
-                    return (
-                      <td key={day} className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        {period ? (
-                          <div>
-                            <div className="font-semibold">{period.subject}</div>
-                            <div className="text-xs">Teacher: {period.teacher?.name || 'TBA'}</div>
-                          </div>
-                        ) : (
-                          '-'
+    <div className="space-y-6">
+      <RevealSection>
+        <div>
+          <span className="font-mono-num text-[11px] uppercase tracking-[0.18em] text-[#17b88b] font-semibold">
+            Weekly Class Schedule
+          </span>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight mt-0.5">
+            <BlurText text="My Timetable" delay={40} trigger="load" />
+          </h2>
+          {timetable && (
+            <p className="text-xs text-slate-500 mt-1">
+              Class: {timetable.class} • Effective{' '}
+              {new Date(timetable.effectiveFrom).toLocaleDateString()} –{' '}
+              {new Date(timetable.effectiveTo).toLocaleDateString()}
+            </p>
+          )}
+        </div>
+      </RevealSection>
+
+      {!timetable ? (
+        <EmptyState
+          icon={Calendar}
+          title="No timetable assigned yet"
+          description="Your weekly schedule will appear here once published by administration."
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {timetable.days.map((day) => (
+            <ThemeCard key={day.day}>
+              <h3 className="font-display text-base font-bold text-[#17b88b] mb-3">{day.day}</h3>
+              {day.periods.length === 0 ? (
+                <p className="text-xs text-slate-400">No lectures scheduled</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {day.periods.map((p, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl border border-slate-200/70 bg-slate-50/70 p-3 dark:border-white/10 dark:bg-white/5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-sm">{p.subject}</span>
+                        {p.room && (
+                          <StatusPill status="neutral">
+                            <MapPin className="h-3 w-3" />
+                            {p.room}
+                          </StatusPill>
                         )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                      </div>
+                      <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
+                        <Clock className="h-3.5 w-3.5" />
+                        <span>
+                          {p.startTime} – {p.endTime}
+                        </span>
+                        <span>• {p.teacher?.name || 'TBA'}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </ThemeCard>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

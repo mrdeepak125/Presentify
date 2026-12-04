@@ -1,6 +1,10 @@
 const mongoose = require('mongoose');
 
 const periodSchema = new mongoose.Schema({
+  periodNumber: {
+    type: Number,
+    default: 1
+  },
   startTime: {
     type: String,
     required: true
@@ -11,7 +15,13 @@ const periodSchema = new mongoose.Schema({
   },
   subject: {
     type: String,
-    required: true
+    required: true,
+    trim: true
+  },
+  room: {
+    type: String,
+    default: 'Room 101',
+    trim: true
   },
   teacher: {
     type: mongoose.Schema.Types.ObjectId,
@@ -32,7 +42,17 @@ const daySchema = new mongoose.Schema({
 const timetableSchema = new mongoose.Schema({
   class: {
     type: String,
-    required: true
+    required: true,
+    trim: true
+  },
+  semester: {
+    type: Number,
+    default: null
+  },
+  section: {
+    type: String,
+    default: '',
+    trim: true
   },
   days: [daySchema],
   effectiveFrom: {
@@ -43,6 +63,10 @@ const timetableSchema = new mongoose.Schema({
     type: Date,
     required: true
   },
+  generatedByAI: {
+    type: Boolean,
+    default: false
+  },
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -51,5 +75,7 @@ const timetableSchema = new mongoose.Schema({
 }, {
   timestamps: true
 });
+
+timetableSchema.index({ class: 1, effectiveFrom: 1, effectiveTo: 1 });
 
 module.exports = mongoose.model('Timetable', timetableSchema);

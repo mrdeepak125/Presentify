@@ -1,0 +1,17 @@
+{
+  "name": "presentify-campus-os",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Unified full-stack Intelligent College Management & Attendance System",
+  "scripts": {
+    "install:all": "npm install --prefix clint && npm install --prefix server",
+    "dev": "node scripts/dev.js",
+    "dev:server": "npm run dev --prefix server",
+    "dev:client": "npm run dev --prefix clint",
+    "build": "npm run build --prefix clint",
+    "lint": "npm run lint --prefix clint",
+    "start": "npm start --prefix server",
+    "seed": "node server/seed.js"
+  }
+}
+
