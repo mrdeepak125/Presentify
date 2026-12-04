@@ -105,6 +105,9 @@ const PublicPayPage = () => {
     if (scheme === 'gpay') return `tez://upi/pay?${qs}`;
     if (scheme === 'phonepe') return `phonepe://pay?${qs}`;
     if (scheme === 'paytm') return `paytmmp://pay?${qs}`;
+    if (scheme === 'bhim') return `bhim://pay?${qs}`;
+    if (scheme === 'cred') return `credpay://upi/pay?${qs}`;
+    if (scheme === 'amazonpay') return `amazonpay://pay?${qs}`;
     return info.upiIntentUrl;
   };
 
@@ -139,7 +142,7 @@ const PublicPayPage = () => {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
               <GraduationCap className="h-4 w-4" />
-              Presentify Campus Pay
+              YouPI-PG V2 • Campus Pay
             </div>
             <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-semibold">
               <Radio className="h-3 w-3 animate-pulse" />
@@ -212,6 +215,9 @@ const PublicPayPage = () => {
                       ['gpay', 'GPay'],
                       ['phonepe', 'PhonePe'],
                       ['paytm', 'Paytm'],
+                      ['bhim', 'BHIM'],
+                      ['cred', 'CRED'],
+                      ['amazonpay', 'Amazon Pay'],
                     ].map(([scheme, label]) => (
                       <a
                         key={scheme}
@@ -228,7 +234,7 @@ const PublicPayPage = () => {
               <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/8 p-3.5 text-center space-y-2">
                 <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-[#17b88b]">
                   <Clock className="h-3.5 w-3.5 animate-pulse" />
-                  Waiting for Payment • Auto-Verifying Gmail
+                  YouPI-PG Auto-Verifying • Waiting for Payment
                 </div>
                 <button
                   type="button"
@@ -237,7 +243,7 @@ const PublicPayPage = () => {
                   className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#17b88b]/40 bg-white py-2 text-xs font-semibold text-[#17b88b] hover:bg-emerald-50 dark:bg-[#181818] cursor-pointer"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${checking ? 'animate-spin' : ''}`} />
-                  {checking ? 'Checking Gmail Inbox...' : 'I Have Paid • Check Status Now'}
+                  {checking ? 'Verifying Payment Status...' : 'I Have Paid • Check Status Now'}
                 </button>
               </div>
             </>
@@ -272,7 +278,7 @@ const PublicPayPage = () => {
 
           <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
             <ShieldCheck className="h-3.5 w-3.5 text-[#17b88b]" />
-            Verified directly via Merchant Bank/UPI Email Reader
+            Verified directly by YouPI-PG V2 Automatic Gateway
           </div>
         </div>
       </div>

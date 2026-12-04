@@ -39,6 +39,8 @@ const resolveAssetUrl = (url) => {
   return `${API_ORIGIN}${url.startsWith('/') ? '' : '/'}${url}`;
 };
 
+const roundInr = (val) => Math.round((Number(val) || 0) * 100) / 100;
+
 const FeeManagement = ({ userType }) => {
   const isAdmin = userType === 'admin';
   const [structures, setStructures] = useState([]);
@@ -64,6 +66,8 @@ const FeeManagement = ({ userType }) => {
   const [recentObservations, setRecentObservations] = useState([]);
   const [observerStatus, setObserverStatus] = useState({ enabled: true, running: true });
   const [countdownSec, setCountdownSec] = useState(900);
+  const [gatewayTab, setGatewayTab] = useState('upi');
+  const [submittingUtr, setSubmittingUtr] = useState(false);
   const [notifyingPayer, setNotifyingPayer] = useState(false);
   const [reviewingClaimId, setReviewingClaimId] = useState(null);
   const [claimRemarks, setClaimRemarks] = useState({});
@@ -281,6 +285,7 @@ const FeeManagement = ({ userType }) => {
     const initAmt = rec ? rec.pendingAmount : 5000;
 
     setActiveClaim(null);
+    setGatewayTab('upi');
     setUpiModal({ mode, feeRecord: rec });
     setUpiForm({
       amount: initAmt,
@@ -339,6 +344,31 @@ const FeeManagement = ({ userType }) => {
       toast.error('Failed to check payment status');
     } finally {
       setCheckingInbox(false);
+    }
+  };
+
+  const handleClaimUtr = async (e) => {
+    e.preventDefault();
+    if (!activeClaim?._id || !upiForm.utr?.trim()) {
+      toast.error('Enter your 12-digit UTR / UPI Reference Number');
+      return;
+    }
+    setSubmittingUtr(true);
+    try {
+      const res = await api.patch(`/fees/upi-requests/${activeClaim._id}/claim-utr`, {
+        utr: upiForm.utr.trim(),
+        payerUpi: upiForm.payerUpi?.trim() || '',
+        note: upiForm.note?.trim() || '',
+      });
+      if (res.data?.paymentRequest) {
+        setActiveClaim(res.data.paymentRequest);
+      }
+      toast.success(res.data?.message || 'Payment verified via UTR!');
+      loadData();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'UTR verification failed');
+    } finally {
+      setSubmittingUtr(false);
     }
   };
 
@@ -552,37 +582,50 @@ const FeeManagement = ({ userType }) => {
       </RevealSection>
 
       {/* Summary KPIs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <ThemeCard className="!p-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <ThemeCard className="!p-4 overflow-hidden">
           <div className="text-xs font-medium text-slate-500">Total Billed</div>
-          <div className="mt-1 text-2xl font-bold">
-            <CountUp to={summary.totalBilled || 0} prefix="₹" separator="," trigger="load" />
-          </div>
-        </ThemeCard>
-        <ThemeCard className="!p-4">
-          <div className="text-xs font-medium text-slate-500">Collected / Paid</div>
-          <div className="mt-1 text-2xl font-bold text-[#17b88b]">
+          <div className="mt-1 text-lg sm:text-xl lg:text-2xl font-bold font-mono-num truncate">
             <CountUp
-              to={isAdmin ? summary.totalCollected || 0 : summary.totalPaid || 0}
+              to={roundInr(summary.totalBilled || 0)}
+              decimals={roundInr(summary.totalBilled || 0) % 1 !== 0 ? 2 : 0}
               prefix="₹"
               separator=","
               trigger="load"
             />
           </div>
         </ThemeCard>
-        <ThemeCard className="!p-4">
-          <div className="text-xs font-medium text-slate-500">Pending Dues</div>
-          <div className="mt-1 text-2xl font-bold text-amber-600 dark:text-amber-400">
-            <CountUp to={summary.totalPending || 0} prefix="₹" separator="," trigger="load" />
+        <ThemeCard className="!p-4 overflow-hidden">
+          <div className="text-xs font-medium text-slate-500">Collected / Paid</div>
+          <div className="mt-1 text-lg sm:text-xl lg:text-2xl font-bold font-mono-num text-[#17b88b] truncate">
+            <CountUp
+              to={roundInr(isAdmin ? summary.totalCollected || 0 : summary.totalPaid || 0)}
+              decimals={roundInr(isAdmin ? summary.totalCollected || 0 : summary.totalPaid || 0) % 1 !== 0 ? 2 : 0}
+              prefix="₹"
+              separator=","
+              trigger="load"
+            />
           </div>
         </ThemeCard>
-        <ThemeCard className="!p-4">
-          <div className="text-xs font-medium text-slate-500">
+        <ThemeCard className="!p-4 overflow-hidden">
+          <div className="text-xs font-medium text-slate-500">Pending Dues</div>
+          <div className="mt-1 text-lg sm:text-xl lg:text-2xl font-bold font-mono-num text-amber-600 dark:text-amber-400 truncate">
+            <CountUp
+              to={roundInr(summary.totalPending || 0)}
+              decimals={roundInr(summary.totalPending || 0) % 1 !== 0 ? 2 : 0}
+              prefix="₹"
+              separator=","
+              trigger="load"
+            />
+          </div>
+        </ThemeCard>
+        <ThemeCard className="!p-4 overflow-hidden">
+          <div className="text-xs font-medium text-slate-500 truncate">
             {isAdmin
               ? `${pendingClaims.length} Pending UPI Claim(s)`
               : `Overdue Semesters (${summary.overdueCount || 0})`}
           </div>
-          <div className="mt-1 text-2xl font-bold text-rose-500">
+          <div className="mt-1 text-lg sm:text-xl lg:text-2xl font-bold font-mono-num text-rose-500 truncate">
             <CountUp to={isAdmin ? pendingClaims.length : summary.overdueCount || 0} trigger="load" />
           </div>
         </ThemeCard>
@@ -1164,19 +1207,19 @@ const FeeManagement = ({ userType }) => {
         </div>
       )}
 
-      {/* YouPI-PG Auto-Verify UPI Checkout Modal (Gmail IMAP Observer + Zero-UTR Flow + Manual Fallback) */}
+      {/* YouPI-PG V2 Hosted Checkout Modal (2-Column Gateway Portal UI) */}
       {upiModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 overflow-y-auto">
-          <div className="my-auto w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden dark:border-white/10 dark:bg-[#202124]">
-            {/* Checkout Branded Header */}
+          <div className="my-auto w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden dark:border-white/10 dark:bg-[#202124]">
+            {/* YouPI-PG Branded Gateway Header */}
             <div className="bg-gradient-to-r from-[#0e8c6a] to-[#17b88b] px-6 py-4 text-white flex items-center justify-between">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-[0.2em] opacity-90 flex items-center gap-1.5">
                   <Radio className="h-3 w-3 animate-pulse" />
-                  Presentify Official Gateway • Auto-Verify
+                  YouPI-PG V2 • 0% Gateway Fee • Direct Bank Settlement
                 </div>
                 <h3 className="font-display text-lg font-bold mt-0.5">
-                  {upiModal.mode === 'advance' ? 'Advance Fee Deposit' : 'Pay Semester Fee via UPI'}
+                  {upiModal.mode === 'advance' ? 'Advance Fee Deposit' : 'Pay Semester Fee via YouPI Gateway'}
                 </h3>
               </div>
               <button
@@ -1192,250 +1235,321 @@ const FeeManagement = ({ userType }) => {
             </div>
 
             {activeClaim ? (
-              <div className="p-6 space-y-4 max-h-[84vh] overflow-y-auto">
-                {/* Summary Header */}
-                <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-white/10 dark:bg-white/5">
-                  <div>
-                    <div className="text-[11px] text-slate-500">
-                      {activeClaim.orderRef ? `Session ${activeClaim.orderRef}` : 'Amount'}
-                    </div>
-                    <div className="font-mono-num text-2xl font-bold text-[#17b88b]">
-                      ₹{Number(activeClaim.amount).toLocaleString('en-IN', {
-                        minimumFractionDigits: Number(activeClaim.amount) % 1 !== 0 ? 2 : 0,
-                        maximumFractionDigits: 2,
-                      })}
-                    </div>
+              <div className="p-5 sm:p-6 space-y-4 max-h-[85vh] overflow-y-auto">
+                {/* Top Gateway Health & Timer Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 dark:border-white/10 dark:bg-white/5">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      Gateway Healthy • Direct UPI Auto-Reconciliation
+                    </span>
                   </div>
-                  <div className="text-right">
-                    {activeClaim.status === 'awaiting_payment' ? (
-                      <>
-                        <div className="text-[11px] text-slate-500">Expires In</div>
-                        <div className="font-mono-num text-sm font-bold text-amber-600 dark:text-amber-400">
-                          {fmtTimer(countdownSec)}
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="text-[11px] text-slate-500">UTR / Ref</div>
-                        <div className="font-mono-num text-xs font-bold">
-                          {activeClaim.utr || activeClaim.orderRef}
-                        </div>
-                      </>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono-num text-[11px] text-slate-500">{activeClaim.orderRef}</span>
+                    {activeClaim.status === 'awaiting_payment' && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono-num text-xs font-bold text-amber-600 dark:text-amber-400">
+                        <Clock className="h-3 w-3" />
+                        {fmtTimer(countdownSec)}
+                      </span>
                     )}
                   </div>
                 </div>
 
-                {/* Unique Paise Isolation Notice (prevents concurrent student cross-crediting) */}
-                {activeClaim.requestedAmount > 0 && activeClaim.amount !== activeClaim.requestedAmount && (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-700 dark:text-amber-300">
-                    Unique student verification code active: scan QR or pay exact{' '}
-                    <strong className="font-mono-num">₹{Number(activeClaim.amount).toFixed(2)}</strong> so
-                    only your ₹{Number(activeClaim.requestedAmount).toLocaleString('en-IN')} fee credits automatically (isolated from other students).
-                  </div>
-                )}
-
-                {/* Live State A: Awaiting UPI scan & auto-read from Gmail */}
+                {/* Live State A: Active YouPI-PG 2-Column Payment Portal */}
                 {activeClaim.status === 'awaiting_payment' && (
-                  <>
-                    <div className="grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-4 items-center rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-white/10 dark:bg-white/5">
-                      <div className="flex flex-col items-center justify-center">
-                        {upiQrUrl ? (
-                          <img
-                            src={upiQrUrl}
-                            alt="YouPI Live Payment QR"
-                            className="h-40 w-40 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xs"
-                          />
-                        ) : (
-                          <div className="h-40 w-40 flex items-center justify-center rounded-xl border border-dashed text-xs text-slate-400">
-                            Generating QR...
-                          </div>
-                        )}
-                        <span className="mt-1.5 text-[10px] font-semibold text-slate-500">
-                          Scan with GPay / PhonePe / Kotak / FamPay
-                        </span>
-                      </div>
-
-                      <div className="space-y-2.5">
-                        <div>
-                          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                            Verified Merchant Gateway
-                          </div>
-                          <div className="mt-1 flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-3 py-2">
-                            <ShieldCheck className="h-4 w-4 text-[#17b88b] shrink-0" />
-                            <span className="text-xs font-bold text-[#17b88b] truncate">
-                              Presentify Campus Official UPI
-                            </span>
-                          </div>
+                  <div className="grid grid-cols-1 md:grid-cols-[215px_1fr] gap-4">
+                    {/* Left Payment Method Sidebar (YouPI-PG Desktop Method Cards) */}
+                    <div className="space-y-3">
+                      <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/8 p-3.5 space-y-1">
+                        <div className="text-[11px] font-semibold text-slate-500">Payable via YouPI-PG</div>
+                        <div className="font-mono-num text-2xl font-bold text-[#17b88b]">
+                          ₹{Number(activeClaim.amount).toLocaleString('en-IN', {
+                            minimumFractionDigits: Number(activeClaim.amount) % 1 !== 0 ? 2 : 0,
+                            maximumFractionDigits: 2,
+                          })}
                         </div>
-
-                        <a
-                          href={upiIntentUrl}
-                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#17b88b]/12 border border-[#17b88b]/40 px-3 py-2 text-xs font-semibold text-[#17b88b] hover:bg-[#17b88b]/20"
-                        >
-                          <Smartphone className="h-3.5 w-3.5" />
-                          Pay Direct on Mobile (UPI App)
-                        </a>
-
-                        {/* Mobile App Direct Intent Links */}
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {[
-                            ['tez://upi/pay?', 'GPay'],
-                            ['phonepe://pay?', 'PhonePe'],
-                            ['paytmmp://pay?', 'Paytm'],
-                          ].map(([prefix, lbl]) => (
-                            <a
-                              key={lbl}
-                              href={upiIntentUrl.replace(/^upi:\/\/pay\?/, prefix)}
-                              className="rounded-lg border border-slate-200 bg-white py-1 text-center text-[10px] font-semibold hover:border-[#17b88b] dark:border-white/10 dark:bg-[#181818]"
-                            >
-                              {lbl}
-                            </a>
-                          ))}
-                        </div>
-
-                        {upiModal.feeRecord && upiModal.feeRecord.pendingAmount > 100 && (
-                          <div className="flex gap-1.5 pt-0.5">
-                            <button
-                              type="button"
-                              disabled={startingSession}
-                              onClick={() =>
-                                startLiveSession({
-                                  mode: 'regular',
-                                  feeRecord: upiModal.feeRecord,
-                                  amount: upiModal.feeRecord.pendingAmount,
-                                  title: upiForm.title,
-                                  semester: upiForm.semester,
-                                })
-                              }
-                              className="flex-1 rounded-lg border border-slate-200 py-1 text-[10px] font-semibold hover:border-[#17b88b] dark:border-white/10 cursor-pointer"
-                            >
-                              Full ₹{upiModal.feeRecord.pendingAmount.toLocaleString('en-IN')}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={startingSession}
-                              onClick={() =>
-                                startLiveSession({
-                                  mode: 'regular',
-                                  feeRecord: upiModal.feeRecord,
-                                  amount: Math.round(upiModal.feeRecord.pendingAmount / 2),
-                                  title: upiForm.title,
-                                  semester: upiForm.semester,
-                                })
-                              }
-                              className="flex-1 rounded-lg border border-slate-200 py-1 text-[10px] font-semibold hover:border-[#17b88b] dark:border-white/10 cursor-pointer"
-                            >
-                              Pay 50%
-                            </button>
+                        {activeClaim.requestedAmount > 0 && activeClaim.amount !== activeClaim.requestedAmount && (
+                          <div className="text-[10px] font-medium text-amber-700 dark:text-amber-300 leading-snug">
+                            Credits exact ₹{Number(activeClaim.requestedAmount).toLocaleString('en-IN')} to your ledger (unique paise isolates concurrent students).
                           </div>
                         )}
                       </div>
+
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                          Payment Methods
+                        </div>
+                        {[
+                          { id: 'upi', title: 'UPI QR & Apps', sub: 'GPay, PhonePe, Paytm, CRED', icon: QrCode },
+                          { id: 'share', title: 'Friend / Parent Link', sub: 'WhatsApp, Email or Link', icon: Share2 },
+                          { id: 'utr', title: 'UTR Recovery', sub: 'Paid manually? Verify UTR', icon: Receipt },
+                        ].map((tab) => {
+                          const IconComp = tab.icon;
+                          const isSelected = gatewayTab === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setGatewayTab(tab.id)}
+                              className={`w-full text-left rounded-xl border p-2.5 transition cursor-pointer ${
+                                isSelected
+                                  ? 'border-[#17b88b] bg-[#17b88b]/10 shadow-xs'
+                                  : 'border-slate-200/80 bg-white hover:border-[#17b88b]/50 dark:border-white/10 dark:bg-[#181818]'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2">
+                                <IconComp className={`h-4 w-4 ${isSelected ? 'text-[#17b88b]' : 'text-slate-400'}`} />
+                                <span className="text-xs font-bold">{tab.title}</span>
+                              </div>
+                              <div className="text-[10px] text-slate-500 mt-0.5 pl-6">{tab.sub}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {upiModal.feeRecord && upiModal.feeRecord.pendingAmount > 100 && (
+                        <div className="flex gap-1.5">
+                          <button
+                            type="button"
+                            disabled={startingSession}
+                            onClick={() =>
+                              startLiveSession({
+                                mode: 'regular',
+                                feeRecord: upiModal.feeRecord,
+                                amount: upiModal.feeRecord.pendingAmount,
+                                title: upiForm.title,
+                                semester: upiForm.semester,
+                              })
+                            }
+                            className="flex-1 rounded-lg border border-slate-200 py-1.5 text-[10px] font-semibold hover:border-[#17b88b] dark:border-white/10 cursor-pointer"
+                          >
+                            Full ₹{upiModal.feeRecord.pendingAmount.toLocaleString('en-IN')}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={startingSession}
+                            onClick={() =>
+                              startLiveSession({
+                                mode: 'regular',
+                                feeRecord: upiModal.feeRecord,
+                                amount: Math.round(upiModal.feeRecord.pendingAmount / 2),
+                                title: upiForm.title,
+                                semester: upiForm.semester,
+                              })
+                            }
+                            className="flex-1 rounded-lg border border-slate-200 py-1.5 text-[10px] font-semibold hover:border-[#17b88b] dark:border-white/10 cursor-pointer"
+                          >
+                            Pay 50%
+                          </button>
+                        </div>
+                      )}
                     </div>
 
-                    {/* Shareable Payment Link & Parent / Friend UPI Request */}
-                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-white/10 dark:bg-white/5 space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold flex items-center gap-1.5">
-                          <Share2 className="h-3.5 w-3.5 text-[#17b88b]" />
-                          Pay via Friend / Parents (Share Link or Send Request)
-                        </span>
-                      </div>
+                    {/* Right Active Gateway Workspace */}
+                    <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 dark:border-white/10 dark:bg-white/5 space-y-3.5">
+                      {gatewayTab === 'upi' && (
+                        <>
+                          <div className="flex flex-col sm:flex-row items-center gap-4">
+                            <div className="flex flex-col items-center shrink-0">
+                              {upiQrUrl ? (
+                                <img
+                                  src={upiQrUrl}
+                                  alt="YouPI Live Payment QR"
+                                  className="h-40 w-40 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xs"
+                                />
+                              ) : (
+                                <div className="h-40 w-40 flex items-center justify-center rounded-xl border border-dashed text-xs text-slate-400">
+                                  Generating QR...
+                                </div>
+                              )}
+                            </div>
 
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const url = `${window.location.origin}/pay/${activeClaim.orderRef}`;
-                            navigator.clipboard?.writeText(url);
-                            toast.success('Payment link copied! Anyone can pay via this link.');
-                          }}
-                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 px-3 text-xs font-semibold hover:border-[#17b88b] dark:border-white/10 dark:bg-[#181818] cursor-pointer"
-                        >
-                          <Copy className="h-3.5 w-3.5 text-[#17b88b]" />
-                          Copy Pay Link
-                        </button>
-                        <a
-                          href={`https://wa.me/?text=${encodeURIComponent(
-                            `Please pay my Presentify Campus fee (₹${activeClaim.amount} for ${activeClaim.title}) safely via this UPI payment link: ${window.location.origin}/pay/${activeClaim.orderRef}`
-                          )}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600/12 border border-emerald-600/30 py-2 px-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600/20"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                          Share on WhatsApp
-                        </a>
-                      </div>
+                            <div className="w-full space-y-2.5">
+                              <div className="flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/8 px-3 py-1.5">
+                                <ShieldCheck className="h-4 w-4 text-[#17b88b] shrink-0" />
+                                <span className="text-xs font-bold text-[#17b88b] truncate">
+                                  Presentify Campus Official UPI
+                                </span>
+                              </div>
 
-                      <form onSubmit={handleNotifyPayer} className="space-y-2 pt-1 border-t border-slate-200/70 dark:border-white/10">
-                        <div className="text-[11px] text-slate-500 leading-relaxed">
-                          Bind Parent/Friend UPI ID for exclusive verification &amp; send a one-tap payment link. Note: In-app PhonePe/Paytm &ldquo;Approve/Decline&rdquo; push alerts (like IRCTC) require NPCI Merchant Payment Aggregator keys (Razorpay/Cashfree).
+                              <a
+                                href={upiIntentUrl}
+                                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#17b88b] px-3 py-2 text-xs font-semibold text-white hover:bg-[#149e77]"
+                              >
+                                <Smartphone className="h-3.5 w-3.5" />
+                                Open Any UPI App (Mobile Tap)
+                              </a>
+
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {[
+                                  ['tez://upi/pay?', 'GPay'],
+                                  ['phonepe://pay?', 'PhonePe'],
+                                  ['paytmmp://pay?', 'Paytm'],
+                                  ['bhim://pay?', 'BHIM'],
+                                  ['credpay://upi/pay?', 'CRED'],
+                                  ['amazonpay://pay?', 'Amazon Pay'],
+                                ].map(([prefix, lbl]) => (
+                                  <a
+                                    key={lbl}
+                                    href={upiIntentUrl.replace(/^upi:\/\/pay\?/, prefix)}
+                                    className="rounded-lg border border-slate-200 bg-white py-1.5 text-center text-[10px] font-semibold hover:border-[#17b88b] dark:border-white/10 dark:bg-[#181818]"
+                                  >
+                                    {lbl}
+                                  </a>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* 3-Step YouPI Payment Instructions Guide */}
+                          <div className="rounded-xl border border-slate-200/80 bg-white p-3 space-y-1.5 text-[11px] text-slate-600 dark:border-white/10 dark:bg-[#181818] dark:text-slate-300">
+                            <div className="flex items-center gap-2">
+                              <span className="h-4 w-4 rounded-full bg-[#17b88b]/15 text-[#17b88b] font-bold flex items-center justify-center text-[10px] shrink-0">1</span>
+                              <span>Open GPay, PhonePe, Paytm, or CRED on your phone.</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="h-4 w-4 rounded-full bg-[#17b88b]/15 text-[#17b88b] font-bold flex items-center justify-center text-[10px] shrink-0">2</span>
+                              <span>
+                                Scan QR or tap an app button and pay exact{' '}
+                                <strong className="font-mono-num">
+                                  ₹{Number(activeClaim.amount).toLocaleString('en-IN', {
+                                    minimumFractionDigits: Number(activeClaim.amount) % 1 !== 0 ? 2 : 0,
+                                    maximumFractionDigits: 2,
+                                  })}
+                                </strong>.
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="h-4 w-4 rounded-full bg-[#17b88b]/15 text-[#17b88b] font-bold flex items-center justify-center text-[10px] shrink-0">3</span>
+                              <span>YouPI-PG automatically verifies settlement &amp; issues your receipt in ~3 seconds!</span>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
+                            <button
+                              type="button"
+                              disabled={checkingInbox}
+                              onClick={handleCheckEmailNow}
+                              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#17b88b] py-2 px-3 text-xs font-semibold text-white hover:bg-[#149e77] disabled:opacity-50 cursor-pointer"
+                            >
+                              <RefreshCw className={`h-3.5 w-3.5 ${checkingInbox ? 'animate-spin' : ''}`} />
+                              {checkingInbox ? 'Checking Verification...' : 'I Have Paid • Verify Now'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleCancelSession}
+                              className="inline-flex items-center justify-center rounded-xl border border-rose-500/30 bg-white px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:bg-[#181818] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </>
+                      )}
+
+                      {gatewayTab === 'share' && (
+                        <div className="space-y-3">
+                          <div className="text-xs font-bold flex items-center gap-1.5">
+                            <Share2 className="h-3.5 w-3.5 text-[#17b88b]" />
+                            Pay via Friend / Parents (One-Tap Checkout Link)
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const url = `${window.location.origin}/pay/${activeClaim.orderRef}`;
+                                navigator.clipboard?.writeText(url);
+                                toast.success('Payment link copied! Anyone can pay via this link.');
+                              }}
+                              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 px-3 text-xs font-semibold hover:border-[#17b88b] dark:border-white/10 dark:bg-[#181818] cursor-pointer"
+                            >
+                              <Copy className="h-3.5 w-3.5 text-[#17b88b]" />
+                              Copy Pay Link
+                            </button>
+                            <a
+                              href={`https://wa.me/?text=${encodeURIComponent(
+                                `Please pay my Presentify Campus fee (₹${activeClaim.amount} for ${activeClaim.title}) safely via YouPI-PG link: ${window.location.origin}/pay/${activeClaim.orderRef}`
+                              )}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600/12 border border-emerald-600/30 py-2 px-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600/20"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                              Share on WhatsApp
+                            </a>
+                          </div>
+
+                          <form onSubmit={handleNotifyPayer} className="space-y-2.5 pt-2 border-t border-slate-200/70 dark:border-white/10">
+                            <div className="text-[11px] text-slate-500 leading-relaxed">
+                              Bind Parent/Friend UPI ID for exclusive attribution &amp; email them a direct tap-to-pay checkout link. (Direct in-app PhonePe/Paytm Collect popups like IRCTC require an NPCI-licensed PG merchant key.)
+                            </div>
+                            <div className="space-y-2">
+                              <input
+                                type="text"
+                                value={upiForm.payerUpi}
+                                onChange={(e) => setUpiForm({ ...upiForm, payerUpi: e.target.value })}
+                                placeholder="Payer UPI ID (e.g. papa@okicici)"
+                                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-white/10 dark:bg-[#181818]"
+                              />
+                              <input
+                                type="email"
+                                value={upiForm.payerEmail || ''}
+                                onChange={(e) => setUpiForm({ ...upiForm, payerEmail: e.target.value })}
+                                placeholder="Parent / Friend Email (optional)"
+                                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-white/10 dark:bg-[#181818]"
+                              />
+                            </div>
+                            <button
+                              type="submit"
+                              disabled={notifyingPayer}
+                              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#17b88b] py-2 text-xs font-semibold text-white hover:bg-[#149e77] disabled:opacity-50 cursor-pointer"
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              {notifyingPayer ? 'Sending Request...' : 'Bind Payer UPI & Send Link'}
+                            </button>
+                          </form>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      )}
+
+                      {gatewayTab === 'utr' && (
+                        <form onSubmit={handleClaimUtr} className="space-y-3">
+                          <div className="text-xs font-bold flex items-center gap-1.5">
+                            <Receipt className="h-3.5 w-3.5 text-[#17b88b]" />
+                            YouPI UTR Recovery Verification
+                          </div>
+                          <p className="text-[11px] text-slate-500 leading-relaxed">
+                            Already completed exact payment of{' '}
+                            <strong className="font-mono-num">
+                              ₹{Number(activeClaim.amount).toFixed(2)}
+                            </strong>? Enter your 12-digit Bank UTR / UPI Reference Number — YouPI-PG matches it strictly against verified real-time bank observations.
+                          </p>
                           <input
                             type="text"
-                            value={upiForm.payerUpi}
-                            onChange={(e) => setUpiForm({ ...upiForm, payerUpi: e.target.value })}
-                            placeholder="Payer UPI ID (e.g. papa@okicici)"
-                            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-white/10 dark:bg-[#181818]"
+                            required
+                            value={upiForm.utr}
+                            onChange={(e) => setUpiForm({ ...upiForm, utr: e.target.value })}
+                            placeholder="12-digit UTR / Ref No. (e.g. 433912884712)"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono-num dark:border-white/10 dark:bg-[#181818]"
                           />
                           <input
-                            type="email"
-                            value={upiForm.payerEmail || ''}
-                            onChange={(e) => setUpiForm({ ...upiForm, payerEmail: e.target.value })}
-                            placeholder="Parent / Friend Email (optional)"
-                            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs dark:border-white/10 dark:bg-[#181818]"
+                            type="text"
+                            value={upiForm.note}
+                            onChange={(e) => setUpiForm({ ...upiForm, note: e.target.value })}
+                            placeholder="Optional remark"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs dark:border-white/10 dark:bg-[#181818]"
                           />
-                        </div>
-                        <button
-                          type="submit"
-                          disabled={notifyingPayer}
-                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#17b88b]/40 bg-white py-1.5 text-xs font-semibold text-[#17b88b] hover:bg-emerald-50 disabled:opacity-50 dark:bg-[#181818] cursor-pointer"
-                        >
-                          <Send className="h-3.5 w-3.5" />
-                          {notifyingPayer
-                            ? 'Sending Request...'
-                            : 'Save Payer UPI & Send Email Payment Link'}
-                        </button>
-                      </form>
+                          <button
+                            type="submit"
+                            disabled={submittingUtr}
+                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#17b88b] py-2 text-xs font-semibold text-white hover:bg-[#149e77] disabled:opacity-50 cursor-pointer"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {submittingUtr ? 'Verifying UTR...' : 'Verify UTR Against Bank Alerts'}
+                          </button>
+                        </form>
+                      )}
                     </div>
-
-                    {/* Pulsing YouPI Live Gmail Auto-Verification Status */}
-                    <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/8 p-4 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-xs font-bold text-[#17b88b]">
-                          <Clock className="h-4 w-4 animate-pulse shrink-0" />
-                          Listening for Payment Confirmation Automatically
-                        </div>
-                      </div>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                        Scan the QR above or tap PhonePe / GPay / Paytm to pay exact ₹{Number(activeClaim.amount).toLocaleString('en-IN', {
-                          minimumFractionDigits: Number(activeClaim.amount) % 1 !== 0 ? 2 : 0,
-                          maximumFractionDigits: 2,
-                        })}. As soon as your payment settles, Presentify approves automatically in ~3 seconds!
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
-                        <button
-                          type="button"
-                          disabled={checkingInbox}
-                          onClick={handleCheckEmailNow}
-                          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#17b88b] py-2 px-3 text-xs font-semibold text-white hover:bg-[#149e77] disabled:opacity-50 cursor-pointer"
-                        >
-                          <RefreshCw className={`h-3.5 w-3.5 ${checkingInbox ? 'animate-spin' : ''}`} />
-                          {checkingInbox
-                            ? 'Checking Verification...'
-                            : 'I Have Paid • Check Verification Now'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleCancelSession}
-                          className="inline-flex items-center justify-center rounded-xl border border-rose-500/30 bg-white px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:bg-[#181818] cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  </>
+                  </div>
                 )}
 
                 {/* State B: Pending manual UTR claim (still also auto-checked against Gmail) */}
@@ -1534,7 +1648,7 @@ const FeeManagement = ({ userType }) => {
               /* Step 1 (Advance Deposit Setup OR Custom Session Launch before QR generation) */
               <div className="p-6 space-y-4">
                 <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/8 p-3.5 text-xs text-slate-600 dark:text-slate-300">
-                  Enter your deposit amount below and click <strong>Start Live UPI QR</strong>. YouPI Gmail Reader automatically detects the bank/UPI alert in seconds — zero manual approval wait!
+                  Enter your deposit amount below and click <strong>Start Live YouPI Checkout</strong>. YouPI-PG V2 Gateway automatically detects bank settlement in seconds — zero manual wait!
                 </div>
 
                 {upiModal.mode === 'advance' && (

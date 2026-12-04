@@ -39,13 +39,14 @@ const EASINGS = {
 };
 
 const getDecimalPlaces = num => {
-  const str = num.toString();
+  const cleanNum = Math.round((Number(num) || 0) * 100) / 100;
+  const str = cleanNum.toString();
 
   if (str.includes('.')) {
     const decimals = str.split('.')[1];
 
     if (parseInt(decimals) !== 0) {
-      return decimals.length;
+      return Math.min(2, decimals.length);
     }
   }
 

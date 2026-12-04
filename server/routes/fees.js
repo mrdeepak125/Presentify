@@ -108,19 +108,24 @@ const allocateUniquePayableAmount = async (requestedAmount) => {
   return { payableAmount: Number((fallback / 100).toFixed(2)), amountPaise: fallback, adjusted: true };
 };
 
+const roundMoney = (val) => Math.round((Number(val) || 0) * 100) / 100;
+
 const formatFeeRecordsWithSummary = (records) => {
   const now = new Date();
   const enriched = records.map((r) => {
     const obj = typeof r.toObject === 'function' ? r.toObject() : { ...r };
+    obj.totalAmount = roundMoney(obj.totalAmount);
+    obj.paidAmount = roundMoney(obj.paidAmount);
+    obj.pendingAmount = roundMoney(obj.pendingAmount);
     if (obj.pendingAmount > 0 && new Date(obj.dueDate) < now && obj.status !== 'paid') {
       obj.status = 'overdue';
     }
     return obj;
   });
 
-  const totalBilled = enriched.reduce((sum, r) => sum + (r.totalAmount || 0), 0);
-  const totalCollected = enriched.reduce((sum, r) => sum + (r.paidAmount || 0), 0);
-  const totalPending = enriched.reduce((sum, r) => sum + (r.pendingAmount || 0), 0);
+  const totalBilled = roundMoney(enriched.reduce((sum, r) => sum + (r.totalAmount || 0), 0));
+  const totalCollected = roundMoney(enriched.reduce((sum, r) => sum + (r.paidAmount || 0), 0));
+  const totalPending = roundMoney(enriched.reduce((sum, r) => sum + (r.pendingAmount || 0), 0));
 
   return {
     records: enriched,
@@ -731,7 +736,7 @@ router.patch('/upi-requests/:id/claim-utr', auth, auth.requireRole('student'), a
       paymentReq.utr = '';
       paymentReq.status = prevStatus;
       return res.status(400).json({
-        message: 'UTR not found in bank/UPI Gmail alerts yet. Please pay via the live QR and click "Check Gmail Now" after bank email arrives.',
+        message: 'UTR not found in verified bank/UPI alerts yet. Please wait a few seconds after paying and retry.',
         autoApproved: false,
       });
     }
